@@ -80,7 +80,7 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 ### Phase 7: Restore and hardening
 - [x] Task 18: Restore (resume args, worktree reuse, stale status reconciliation)
 - [x] Task 19: Retention pruning and memory caps
-- [ ] Task 20: Terminal-mode hardening, stale socket handling, daemon log rotation (partial: stale socket, SIGTERM and ack tombstones done; log rotation, viewer liveness and detached query answering remain - see docs/known-limitations.md)
+- [x] Task 20: Terminal-mode hardening, stale socket handling, daemon log rotation (query answering, log rotation and viewer liveness done; real-TUI mode checks are manual)
 
 ### Checkpoint: Phase 7
 - [ ] Daemon restart --force then restore brings sessions back with resume where configured

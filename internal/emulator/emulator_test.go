@@ -3,6 +3,7 @@ package emulator
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestText(t *testing.T) {
@@ -58,5 +59,28 @@ func TestQueryNeverBlocks(t *testing.T) {
 	s.Write([]byte("after"))
 	if !strings.Contains(s.Text(), "after") {
 		t.Error("write blocked or lost after a terminal query")
+	}
+}
+
+func TestQueryResponses(t *testing.T) {
+	s := New(20, 5)
+	got := make(chan []byte, 1)
+	s.SetResponseHandler(func(b []byte) {
+		select {
+		case got <- b:
+		default:
+		}
+	})
+
+	// Device Attributes query: the emulator must answer it.
+	s.Write([]byte("\x1b[c"))
+
+	select {
+	case resp := <-got:
+		if len(resp) == 0 {
+			t.Error("empty response to DA1")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no response to DA1")
 	}
 }

@@ -3,8 +3,8 @@
 package emulator
 
 import (
-	"io"
 	"strings"
+	"sync"
 
 	"charm.land/cvt"
 )
@@ -14,17 +14,44 @@ type Screen struct {
 	emu *cvt.Emulator
 	w   int
 	h   int
+
+	mu         sync.Mutex
+	onResponse func([]byte)
 }
 
 // New returns a screen of the given size.
 func New(cols, rows int) *Screen {
 	e := cvt.NewEmulator(cols, rows)
+	s := &Screen{emu: e, w: cols, h: rows}
 	// The emulator writes responses to terminal queries into a pipe;
-	// without a reader, Write blocks once a query appears. Answering
-	// queries is a daemon policy decision - the screen model discards
-	// them.
-	go io.Copy(io.Discard, e)
-	return &Screen{emu: e, w: cols, h: rows}
+	// without a reader, Write blocks once a query appears.
+	go func() {
+		buf := make([]byte, 256)
+		for {
+			n, err := e.Read(buf)
+			if n > 0 {
+				s.mu.Lock()
+				handler := s.onResponse
+				s.mu.Unlock()
+				if handler != nil {
+					handler(append([]byte(nil), buf[:n]...))
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return s
+}
+
+// SetResponseHandler receives the answers the emulator generates for
+// terminal queries (DA1, cursor position, OSC colors). Without a handler
+// they are discarded.
+func (s *Screen) SetResponseHandler(fn func([]byte)) {
+	s.mu.Lock()
+	s.onResponse = fn
+	s.mu.Unlock()
 }
 
 // Write feeds PTY output into the screen.

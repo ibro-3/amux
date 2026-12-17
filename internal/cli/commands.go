@@ -155,7 +155,11 @@ func daemonStart(stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "amux: %v\n", err)
 		return 1
 	}
-	logFile, err := os.OpenFile(filepath.Join(logDir, "daemon.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logPath := filepath.Join(logDir, "daemon.log")
+	if fi, err := os.Stat(logPath); err == nil && fi.Size() > 10<<20 {
+		_ = os.Rename(logPath, logPath+".1")
+	}
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		fmt.Fprintf(stderr, "amux: %v\n", err)
 		return 1
@@ -180,7 +184,7 @@ func daemonStart(stdout, stderr io.Writer) int {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	fmt.Fprintf(stderr, "amux: daemon did not become ready; see %s\n", filepath.Join(logDir, "daemon.log"))
+	fmt.Fprintf(stderr, "amux: daemon did not become ready; see %s\n", logPath)
 	return 1
 }
 

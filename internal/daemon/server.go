@@ -250,6 +250,9 @@ func (s *Server) removeClient(c *client) {
 	for name, w := range s.writers {
 		if w.client == c {
 			delete(s.writers, name)
+			if sess, ok := s.sessions[name]; ok {
+				sess.SetWriterAttached(false)
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -644,6 +647,7 @@ func (s *Server) subscribe(c *client, p subscribeParams) (subscribeResult, error
 		}
 		if effective == protocol.KindAttach {
 			s.writers[p.Name] = writerRef{client: c, stream: stream}
+			sess.SetWriterAttached(true)
 		}
 	}
 	s.mu.Unlock()

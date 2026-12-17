@@ -3,9 +3,13 @@ package daemon
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	"amux/internal/protocol"
 )
+
+// idleTimeout bounds how long a subscription may make no progress.
+const idleTimeout = 60 * time.Second
 
 // subscription streams one session's output to one client under a bounded
 // flow-control window. It never blocks the session reader: when the client
@@ -69,6 +73,10 @@ func (sub *subscription) run() {
 			case <-sub.stopCh:
 				return
 			case <-sub.c.done:
+				return
+			case <-time.After(idleTimeout):
+				// No progress: drop the subscription instead of
+				// holding the session hostage.
 				return
 			}
 			continue

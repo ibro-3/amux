@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -79,10 +80,11 @@ type Session struct {
 	reap       time.Duration
 	inputLimit int
 
-	screenMu      sync.Mutex
-	screen        *emulator.Screen
-	detector      *agent.Detector
-	lastHeuristic time.Time
+	screenMu       sync.Mutex
+	screen         *emulator.Screen
+	detector       *agent.Detector
+	lastHeuristic  time.Time
+	writerAttached atomic.Bool
 
 	input     chan []byte
 	outputSig chan struct{}
@@ -173,6 +175,15 @@ func Spawn(opts Options) (*Session, error) {
 	if detector, err := agent.NewDetector(opts.Agent); err == nil {
 		s.detector = detector
 	}
+	// Answer terminal queries from the screen model only while no client is
+	// attached: an attached writer means the real terminal answers, and
+	// double answers would corrupt the agent's display.
+	s.screen.SetResponseHandler(func(resp []byte) {
+		if s.writerAttached.Load() {
+			return
+		}
+		_, _ = s.Write(resp)
+	})
 	if marker, ok := procStart(s.pid); ok {
 		s.startMarker = marker
 	}
@@ -191,6 +202,10 @@ func (s *Session) AgentName() string { return s.agentName }
 
 // Worktree returns the session worktree path (empty if none).
 func (s *Session) Worktree() string { return s.worktree }
+
+// SetWriterAttached records whether a client is attached as the input
+// writer; while one is, terminal query answers come from the real terminal.
+func (s *Session) SetWriterAttached(attached bool) { s.writerAttached.Store(attached) }
 
 // Agent returns the agent definition the session runs.
 func (s *Session) Agent() config.Agent { return s.agent }
