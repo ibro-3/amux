@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"amux/internal/attach"
 	"amux/internal/client"
 	"amux/internal/config"
 	"amux/internal/daemon"
@@ -456,8 +457,48 @@ func runClose(args []string, stdout, stderr io.Writer) int {
 }
 
 func runAttach(args []string, stdout, stderr io.Writer) int {
-	fmt.Fprintln(stderr, "amux: attach is not implemented yet")
-	return 1
+	fs := flag.NewFlagSet("attach", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	readOnly := fs.Bool("read-only", false, "attach as a viewer")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(stderr, "amux attach: exactly one session is required")
+		return 2
+	}
+
+	c, err := connect(true)
+	if err != nil {
+		fmt.Fprintf(stderr, "amux: %v\n", err)
+		return 1
+	}
+	defer c.Close()
+
+	name, err := resolveSession(c, fs.Arg(0))
+	if err != nil {
+		fmt.Fprintf(stderr, "amux: %v\n", err)
+		return 1
+	}
+
+	prefix := byte(0x01)
+	if cfg, err := config.Load(config.DefaultPath()); err == nil {
+		if p, err := config.ParsePrefix(cfg.Defaults.Prefix); err == nil {
+			prefix = p
+		}
+	}
+
+	if err := attach.Attach(c, name, attach.Options{
+		In:       os.Stdin,
+		Out:      os.Stdout,
+		TTY:      os.Stdin,
+		Prefix:   prefix,
+		ReadOnly: *readOnly,
+	}); err != nil {
+		fmt.Fprintf(stderr, "amux: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func runRestore(args []string, stdout, stderr io.Writer) int {

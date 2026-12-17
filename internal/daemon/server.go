@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -327,6 +328,7 @@ type subscribeResult struct {
 	Stream uint16 `json:"stream"`
 	Kind   string `json:"kind"`
 	From   uint64 `json:"from"`
+	Key    string `json:"key"`
 }
 
 // daemonInfo is the `daemon.info` result.
@@ -608,18 +610,22 @@ func (s *Server) subscribe(c *client, p subscribeParams) (subscribeResult, error
 	s.mu.Unlock()
 
 	start, _ := sess.Ring().Range()
-	sub := newSubscription(protocol.Subscription{
+	id := protocol.Subscription{
 		Kind:    effective,
 		Stream:  stream,
 		Session: sessionKey(p.Name),
-	}, sess, c, s.window)
+	}
+	sub := newSubscription(id, sess, c, s.window)
+	// Begin at the oldest retained byte: the retained window is the replay.
+	sub.sent = start
+	sub.acked = start
 
 	c.mu.Lock()
 	c.subs[stream] = sub
 	c.mu.Unlock()
 
 	go sub.run()
-	return subscribeResult{Stream: stream, Kind: effective.String(), From: start}, nil
+	return subscribeResult{Stream: stream, Kind: effective.String(), From: start, Key: hex.EncodeToString(id.Session[:])}, nil
 }
 
 func (s *Server) kill(name string) error {

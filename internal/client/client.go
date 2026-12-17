@@ -19,6 +19,9 @@ type Client struct {
 	nextID uint64
 	// Events collects broadcasts seen while waiting for responses.
 	Events []protocol.Event
+	// Pending collects DATA frames that arrived before the response they
+	// belong with (a subscription can start streaming immediately).
+	Pending []protocol.Data
 }
 
 // Dial connects to the daemon socket recorded in stateDir (or the default
@@ -118,7 +121,11 @@ func (c *Client) Request(method string, params, result any) error {
 			perr, _ := protocol.ReadJSON[protocol.Error](f)
 			return &perr
 		case protocol.TypeData:
-			// No subscription is active for plain requests.
+			// Buffer data for a subscription that started streaming
+			// before its response was read.
+			if d, err := protocol.ReadData(f); err == nil {
+				c.Pending = append(c.Pending, d)
+			}
 		default:
 			return fmt.Errorf("client: unexpected frame %v", f.Type)
 		}
