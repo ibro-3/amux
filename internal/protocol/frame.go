@@ -32,6 +32,9 @@ const (
 	TypeData
 	// TypeAck carries an Ack payload for flow control.
 	TypeAck
+	// TypeError carries a protocol Error, usually right before the
+	// connection is closed.
+	TypeError
 )
 
 func (t FrameType) String() string {
@@ -46,6 +49,8 @@ func (t FrameType) String() string {
 		return "data"
 	case TypeAck:
 		return "ack"
+	case TypeError:
+		return "error"
 	default:
 		return fmt.Sprintf("frame-type(%d)", byte(t))
 	}

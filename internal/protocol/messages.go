@@ -127,16 +127,25 @@ type Data struct {
 	Bytes []byte
 }
 
-// WriteData writes a DATA frame to w.
-func WriteData(w io.Writer, d Data) error {
+// DataFrame encodes d as a DATA frame.
+func DataFrame(d Data) (Frame, error) {
 	if len(d.Bytes) > MaxDataSize {
-		return fmt.Errorf("protocol: write %d data bytes (max %d): %w", len(d.Bytes), MaxDataSize, ErrDataTooLarge)
+		return Frame{}, fmt.Errorf("protocol: write %d data bytes (max %d): %w", len(d.Bytes), MaxDataSize, ErrDataTooLarge)
 	}
 	payload := make([]byte, subscriptionSize+seqSize+len(d.Bytes))
 	copy(payload, encodeSubscription(d.Sub))
 	binary.BigEndian.PutUint64(payload[subscriptionSize:], d.Seq)
 	copy(payload[subscriptionSize+seqSize:], d.Bytes)
-	return WriteFrame(w, Frame{Type: TypeData, Payload: payload})
+	return Frame{Type: TypeData, Payload: payload}, nil
+}
+
+// WriteData writes a DATA frame to w.
+func WriteData(w io.Writer, d Data) error {
+	f, err := DataFrame(d)
+	if err != nil {
+		return err
+	}
+	return WriteFrame(w, f)
 }
 
 // ReadData decodes a DATA frame.
@@ -158,19 +167,24 @@ func ReadData(f Frame) (Data, error) {
 	}, nil
 }
 
-// Ack acknowledges all bytes of a subscription's stream up to and including
-// Seq.
+// Ack acknowledges all bytes of a subscription's stream below Seq (an
+// exclusive bound: Seq is the sequence number of the next unread byte).
 type Ack struct {
 	Sub Subscription
 	Seq uint64
 }
 
-// WriteAck writes an ACK frame to w.
-func WriteAck(w io.Writer, a Ack) error {
+// AckFrame encodes a as an ACK frame.
+func AckFrame(a Ack) Frame {
 	payload := make([]byte, subscriptionSize+seqSize)
 	copy(payload, encodeSubscription(a.Sub))
 	binary.BigEndian.PutUint64(payload[subscriptionSize:], a.Seq)
-	return WriteFrame(w, Frame{Type: TypeAck, Payload: payload})
+	return Frame{Type: TypeAck, Payload: payload}
+}
+
+// WriteAck writes an ACK frame to w.
+func WriteAck(w io.Writer, a Ack) error {
+	return WriteFrame(w, AckFrame(a))
 }
 
 // ReadAck decodes an ACK frame.

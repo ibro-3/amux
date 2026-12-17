@@ -37,6 +37,8 @@ var (
 type Options struct {
 	// Name identifies the session; it is also the log directory name.
 	Name string
+	// AgentName is the configured agent name (e.g. "claude").
+	AgentName string
 	// Agent is the resolved agent definition to run.
 	Agent config.Agent
 	// Dir is the working directory for the agent.
@@ -61,6 +63,7 @@ type Options struct {
 // and status machine.
 type Session struct {
 	name       string
+	agentName  string
 	agent      config.Agent
 	log        *logging.Session
 	ring       *Ring
@@ -138,6 +141,7 @@ func Spawn(opts Options) (*Session, error) {
 
 	s := &Session{
 		name:       opts.Name,
+		agentName:  opts.AgentName,
 		agent:      opts.Agent,
 		log:        logSess,
 		ring:       NewRing(opts.RingSize),
@@ -166,6 +170,9 @@ func Spawn(opts Options) (*Session, error) {
 
 // Name returns the session name.
 func (s *Session) Name() string { return s.name }
+
+// AgentName returns the configured agent name.
+func (s *Session) AgentName() string { return s.agentName }
 
 // Agent returns the agent definition the session runs.
 func (s *Session) Agent() config.Agent { return s.agent }

@@ -1,0 +1,584 @@
+package daemon
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"syscall"
+
+	"amux/internal/agent"
+	"amux/internal/config"
+	"amux/internal/logging"
+	"amux/internal/protocol"
+)
+
+// DefaultWindow is the per-subscription flow-control window in bytes.
+const DefaultWindow = 1 << 20
+
+// SessionInfo is the JSON view of a session for `amux ls` and the TUI.
+type SessionInfo struct {
+	Name   string `json:"name"`
+	Agent  string `json:"agent"`
+	Status Status `json:"status"`
+	PID    int    `json:"pid"`
+}
+
+// writerRef is the client currently allowed to send input to a session.
+type writerRef struct {
+	client *client
+	stream uint16
+}
+
+// Server is the amux daemon: it owns sessions and serves clients over a
+// unix socket.
+type Server struct {
+	cfg      config.Config
+	stateDir string
+	build    string
+	window   int64
+
+	ln         net.Listener
+	socketPath string
+	lock       *os.File
+
+	mu         sync.Mutex
+	sessions   map[string]*Session
+	clients    map[*client]struct{}
+	writers    map[string]writerRef
+	nextStream uint16
+	closed     bool
+
+	done chan struct{}
+}
+
+// New returns a daemon server for cfg. build is reported during HELLO.
+func New(cfg config.Config, stateDir, build string) *Server {
+	return &Server{
+		cfg:      cfg,
+		stateDir: stateDir,
+		build:    build,
+		window:   DefaultWindow,
+		sessions: make(map[string]*Session),
+		clients:  make(map[*client]struct{}),
+		writers:  make(map[string]writerRef),
+		done:     make(chan struct{}),
+	}
+}
+
+// StateDir returns the daemon state directory.
+func (s *Server) StateDir() string { return s.stateDir }
+
+// SocketPath returns the bound socket path (valid after Listen).
+func (s *Server) SocketPath() string { return s.socketPath }
+
+// Listen binds the socket, enforcing a single daemon per state directory
+// and a 0700/0600 trust boundary.
+func (s *Server) Listen() error {
+	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
+		return fmt.Errorf("daemon: create state dir: %w", err)
+	}
+	if err := os.Chmod(s.stateDir, 0o700); err != nil {
+		return fmt.Errorf("daemon: secure state dir: %w", err)
+	}
+
+	lock, err := os.OpenFile(filepath.Join(s.stateDir, "daemon.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("daemon: open lock: %w", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return fmt.Errorf("daemon: another daemon is running for %s: %w", s.stateDir, err)
+	}
+	s.lock = lock
+
+	path, err := defaultSocketPath()
+	if err != nil {
+		return err
+	}
+	// We hold the lock, so a leftover socket belongs to a dead daemon.
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("daemon: remove stale socket: %w", err)
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return fmt.Errorf("daemon: listen: %w", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		ln.Close()
+		return fmt.Errorf("daemon: secure socket: %w", err)
+	}
+	s.ln = ln
+	s.socketPath = path
+
+	if err := os.WriteFile(filepath.Join(s.stateDir, "socket.path"), []byte(path), 0o600); err != nil {
+		return fmt.Errorf("daemon: write socket path: %w", err)
+	}
+	return nil
+}
+
+// defaultSocketPath returns a short, user-only socket path.
+func defaultSocketPath() (string, error) {
+	base := os.Getenv("XDG_RUNTIME_DIR")
+	if base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, fmt.Sprintf("amux-%d", os.Getuid()))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("daemon: create socket dir: %w", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return "", fmt.Errorf("daemon: secure socket dir: %w", err)
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return "", err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
+		return "", fmt.Errorf("daemon: socket dir %s is not a directory owned by the current user", dir)
+	}
+	path := filepath.Join(dir, "daemon.sock")
+	if len(path) > 100 {
+		return "", fmt.Errorf("daemon: socket path too long (%d bytes, max 100): %s", len(path), path)
+	}
+	return path, nil
+}
+
+// Serve accepts connections until Close.
+func (s *Server) Serve() error {
+	for {
+		conn, err := s.ln.Accept()
+		if err != nil {
+			select {
+			case <-s.done:
+				return nil
+			default:
+			}
+			return fmt.Errorf("daemon: accept: %w", err)
+		}
+		uc, ok := conn.(*net.UnixConn)
+		if !ok {
+			conn.Close()
+			continue
+		}
+		if err := checkPeer(uc); err != nil {
+			conn.Close()
+			continue
+		}
+		go s.handle(conn)
+	}
+}
+
+func (s *Server) handle(conn net.Conn) {
+	c := newClient(s, conn)
+	s.mu.Lock()
+	s.clients[c] = struct{}{}
+	s.mu.Unlock()
+	c.serve()
+}
+
+// Close stops the daemon: it closes the listener, ends clients, kills
+// sessions and releases the lock.
+func (s *Server) Close() error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	close(s.done)
+	clients := make([]*client, 0, len(s.clients))
+	for c := range s.clients {
+		clients = append(clients, c)
+	}
+	sessions := make([]*Session, 0, len(s.sessions))
+	for _, sess := range s.sessions {
+		sessions = append(sessions, sess)
+	}
+	s.mu.Unlock()
+
+	for _, c := range clients {
+		c.close()
+	}
+	var errs []error
+	for _, sess := range sessions {
+		if err := sess.Kill(); err != nil && !errors.Is(err, ErrIdentityMismatch) {
+			errs = append(errs, err)
+		}
+	}
+	if s.ln != nil {
+		s.ln.Close()
+		os.Remove(s.socketPath)
+	}
+	if s.lock != nil {
+		s.lock.Close()
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Server) removeClient(c *client) {
+	s.mu.Lock()
+	delete(s.clients, c)
+	for name, w := range s.writers {
+		if w.client == c {
+			delete(s.writers, name)
+		}
+	}
+	s.mu.Unlock()
+}
+
+// session returns a session by name.
+func (s *Server) session(name string) (*Session, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.sessions[name]
+	return sess, ok
+}
+
+// list returns session info sorted by name.
+func (s *Server) list() []SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]SessionInfo, 0, len(s.sessions))
+	for _, sess := range s.sessions {
+		out = append(out, SessionInfo{Name: sess.Name(), Agent: sess.AgentName(), Status: sess.Status(), PID: sess.PID()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// broadcast fans an event out to every connected client.
+func (s *Server) broadcast(ev protocol.Event) {
+	f, err := frameOf(protocol.TypeEvent, ev)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	clients := make([]*client, 0, len(s.clients))
+	for c := range s.clients {
+		clients = append(clients, c)
+	}
+	s.mu.Unlock()
+	for _, c := range clients {
+		c.sendCtrl(f)
+	}
+}
+
+// frameOf marshals v into a frame of the given type.
+func frameOf(t protocol.FrameType, v any) (protocol.Frame, error) {
+	payload, err := json.Marshal(v)
+	if err != nil {
+		return protocol.Frame{}, fmt.Errorf("daemon: marshal %T: %w", v, err)
+	}
+	return protocol.Frame{Type: t, Payload: payload}, nil
+}
+
+// sessionKey derives the fixed-size wire id for a session name.
+func sessionKey(name string) [protocol.SessionIDLen]byte {
+	sum := sha256.Sum256([]byte(name))
+	var id [protocol.SessionIDLen]byte
+	copy(id[:], sum[:])
+	return id
+}
+
+// ---- request handling ----
+
+type sessionParams struct {
+	Name string `json:"name"`
+}
+
+type newParams struct {
+	Agent  string `json:"agent"`
+	Name   string `json:"name"`
+	Dir    string `json:"dir"`
+	Prompt string `json:"prompt"`
+}
+
+type inputParams struct {
+	Name string `json:"name"`
+	Data []byte `json:"data"`
+}
+
+type resizeParams struct {
+	Name string `json:"name"`
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
+}
+
+type subscribeParams struct {
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Force bool   `json:"force"`
+}
+
+type subscribeResult struct {
+	Stream uint16 `json:"stream"`
+	Kind   string `json:"kind"`
+	From   uint64 `json:"from"`
+}
+
+func (s *Server) handleRequest(c *client, req protocol.Request) {
+	var result any
+	var reqErr error
+
+	switch req.Method {
+	case "session.list":
+		result = s.list()
+
+	case "session.new":
+		var p newParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			reqErr = err
+			break
+		}
+		result, reqErr = s.newSession(p)
+
+	case "session.input":
+		var p inputParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			reqErr = err
+			break
+		}
+		reqErr = s.input(c, p)
+
+	case "session.resize":
+		var p resizeParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			reqErr = err
+			break
+		}
+		reqErr = s.resize(c, p)
+
+	case "session.subscribe":
+		var p subscribeParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			reqErr = err
+			break
+		}
+		result, reqErr = s.subscribe(c, p)
+
+	case "session.kill":
+		var p sessionParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			reqErr = err
+			break
+		}
+		reqErr = s.kill(p.Name)
+
+	default:
+		reqErr = fmt.Errorf("daemon: unknown method %q", req.Method)
+	}
+
+	resp := protocol.Response{ID: req.ID}
+	if reqErr != nil {
+		resp.Error = &protocol.Error{Code: errorCode(reqErr), Message: reqErr.Error()}
+	} else if result != nil {
+		raw, err := json.Marshal(result)
+		if err != nil {
+			resp.Error = &protocol.Error{Code: "internal", Message: err.Error()}
+		} else {
+			resp.Result = raw
+		}
+	}
+	if f, err := frameOf(protocol.TypeJSON, resp); err == nil {
+		c.sendCtrl(f)
+	}
+}
+
+func errorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrInputFull):
+		return "input_full"
+	case errors.Is(err, ErrIdentityMismatch):
+		return "identity_mismatch"
+	case errors.Is(err, os.ErrNotExist):
+		return "not_found"
+	case errors.Is(err, errNotWriter):
+		return "not_writer"
+	}
+	return "error"
+}
+
+var errNotWriter = errors.New("daemon: not the attach writer")
+
+func (s *Server) newSession(p newParams) (SessionInfo, error) {
+	if p.Dir == "" {
+		return SessionInfo{}, errors.New("daemon: dir is required")
+	}
+	def, err := agent.Resolve(p.Agent, s.cfg)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+
+	s.mu.Lock()
+	name := p.Name
+	if name == "" {
+		for i := 1; ; i++ {
+			candidate := fmt.Sprintf("%s-%d", p.Agent, i)
+			if _, taken := s.sessions[candidate]; !taken {
+				name = candidate
+				break
+			}
+		}
+	}
+	if _, taken := s.sessions[name]; taken {
+		s.mu.Unlock()
+		return SessionInfo{}, fmt.Errorf("daemon: session %q already exists", name)
+	}
+	sess, err := Spawn(Options{
+		Name:       name,
+		AgentName:  p.Agent,
+		Agent:      def,
+		Dir:        p.Dir,
+		LogDir:     filepath.Join(s.stateDir, "logs"),
+		SocketPath: s.socketPath,
+	})
+	if err != nil {
+		s.mu.Unlock()
+		return SessionInfo{}, err
+	}
+	s.sessions[name] = sess
+	s.mu.Unlock()
+
+	if p.Prompt != "" {
+		// v0.1 sends immediately; ready detection refines this later.
+		if _, err := sess.Write([]byte(p.Prompt + "\r")); err != nil {
+			return SessionInfo{}, fmt.Errorf("daemon: send prompt: %w", err)
+		}
+	}
+	go s.watchExit(sess)
+	s.broadcast(protocol.Event{Session: name, Kind: logging.EventSessionCreated})
+
+	return SessionInfo{Name: name, Agent: p.Agent, Status: sess.Status(), PID: sess.PID()}, nil
+}
+
+// watchExit broadcasts the process exit; crashed sessions stay listed until
+// they are closed so their worktrees can be cleaned up.
+func (s *Server) watchExit(sess *Session) {
+	<-sess.Done()
+	s.broadcast(protocol.Event{Session: sess.Name(), Kind: logging.EventProcessExited, Payload: mustJSON(map[string]any{"status": sess.Status()})})
+}
+
+func mustJSON(v any) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+func (s *Server) input(c *client, p inputParams) error {
+	sess, ok := s.session(p.Name)
+	if !ok {
+		return fmt.Errorf("daemon: session %q: %w", p.Name, os.ErrNotExist)
+	}
+	if !s.isWriter(c, p.Name) {
+		return errNotWriter
+	}
+	_, err := sess.Write(p.Data)
+	return err
+}
+
+func (s *Server) resize(c *client, p resizeParams) error {
+	sess, ok := s.session(p.Name)
+	if !ok {
+		return fmt.Errorf("daemon: session %q: %w", p.Name, os.ErrNotExist)
+	}
+	if !s.isWriter(c, p.Name) {
+		return errNotWriter
+	}
+	return sess.Resize(p.Cols, p.Rows)
+}
+
+func (s *Server) isWriter(c *client, name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.writers[name]
+	return ok && w.client == c
+}
+
+func (s *Server) subscribe(c *client, p subscribeParams) (subscribeResult, error) {
+	sess, ok := s.session(p.Name)
+	if !ok {
+		return subscribeResult{}, fmt.Errorf("daemon: session %q: %w", p.Name, os.ErrNotExist)
+	}
+
+	kind := protocol.KindPreview
+	switch p.Kind {
+	case "", "preview":
+	case "viewer":
+		kind = protocol.KindViewer
+	case "attach":
+		kind = protocol.KindAttach
+	default:
+		return subscribeResult{}, fmt.Errorf("daemon: unknown subscription kind %q", p.Kind)
+	}
+
+	s.mu.Lock()
+	stream := s.nextStream
+	s.nextStream++
+	effective := kind
+	if kind == protocol.KindAttach {
+		if old, taken := s.writers[p.Name]; taken && old.client != c {
+			if p.Force {
+				if f, err := frameOf(protocol.TypeEvent, protocol.Event{Session: p.Name, Kind: "attach.demoted"}); err == nil {
+					old.client.sendCtrl(f)
+				}
+			} else {
+				effective = protocol.KindViewer
+			}
+		}
+		if effective == protocol.KindAttach {
+			s.writers[p.Name] = writerRef{client: c, stream: stream}
+		}
+	}
+	s.mu.Unlock()
+
+	start, _ := sess.Ring().Range()
+	sub := newSubscription(protocol.Subscription{
+		Kind:    effective,
+		Stream:  stream,
+		Session: sessionKey(p.Name),
+	}, sess, c, s.window)
+
+	c.mu.Lock()
+	c.subs[stream] = sub
+	c.mu.Unlock()
+
+	go sub.run()
+	return subscribeResult{Stream: stream, Kind: effective.String(), From: start}, nil
+}
+
+func (s *Server) kill(name string) error {
+	sess, ok := s.session(name)
+	if !ok {
+		return fmt.Errorf("daemon: session %q: %w", name, os.ErrNotExist)
+	}
+	if err := sess.Kill(); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	delete(s.sessions, name)
+	delete(s.writers, name)
+	for c := range s.clients {
+		c.mu.Lock()
+		for stream, sub := range c.subs {
+			if sub.sess == sess {
+				sub.stop()
+				delete(c.subs, stream)
+			}
+		}
+		c.mu.Unlock()
+	}
+	s.mu.Unlock()
+
+	s.broadcast(protocol.Event{Session: name, Kind: logging.EventSessionRemoved})
+	return nil
+}

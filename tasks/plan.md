@@ -40,7 +40,7 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 
 ### Phase 2: Daemon core
 - [x] Task 7: Session and PTY core (spawn, ring buffer, kill with identity check, status table)
-- [ ] Task 8: Socket server and client subscriptions (singleton, queues, hello, events)
+- [x] Task 8: Socket server and client subscriptions (singleton, queues, hello, events)
 - [ ] Task 9: State persistence and recovery (per-session meta, reconcile, orphan detection)
 
 ### Checkpoint: Phase 2
