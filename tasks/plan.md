@@ -63,7 +63,7 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [ ] Full daily loop works in the TUI with two real agents (needs a manual check by you; restart binding is v0.2)
 
 ### Phase 5: Worktrees
-- [ ] Task 14: Worktree creation, naming, validation, rollback
+- [x] Task 14: Worktree creation, naming, validation, rollback
 - [ ] Task 15: Close flow (merge / keep / remove, WIP commit, base verification, conflict handling)
 
 ### Checkpoint: Phase 5
