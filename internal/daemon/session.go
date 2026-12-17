@@ -16,7 +16,9 @@ import (
 
 	"github.com/creack/pty"
 
+	"amux/internal/agent"
 	"amux/internal/config"
+	"amux/internal/emulator"
 	"amux/internal/logging"
 )
 
@@ -43,6 +45,8 @@ type Options struct {
 	Agent config.Agent
 	// Dir is the working directory for the agent.
 	Dir string
+	// Worktree is the session worktree path, when one exists.
+	Worktree string
 	// LogDir is the parent directory for session logs.
 	LogDir string
 	// SocketPath, when set, is exported to the agent as AMUX_SOCKET.
@@ -64,6 +68,7 @@ type Options struct {
 type Session struct {
 	name       string
 	agentName  string
+	worktree   string
 	agent      config.Agent
 	log        *logging.Session
 	ring       *Ring
@@ -73,6 +78,11 @@ type Session struct {
 	grace      time.Duration
 	reap       time.Duration
 	inputLimit int
+
+	screenMu      sync.Mutex
+	screen        *emulator.Screen
+	detector      *agent.Detector
+	lastHeuristic time.Time
 
 	input     chan []byte
 	outputSig chan struct{}
@@ -142,6 +152,7 @@ func Spawn(opts Options) (*Session, error) {
 	s := &Session{
 		name:       opts.Name,
 		agentName:  opts.AgentName,
+		worktree:   opts.Worktree,
 		agent:      opts.Agent,
 		log:        logSess,
 		ring:       NewRing(opts.RingSize),
@@ -151,12 +162,16 @@ func Spawn(opts Options) (*Session, error) {
 		grace:      opts.KillGrace,
 		reap:       opts.ReapTimeout,
 		inputLimit: opts.InputQueue,
+		screen:     emulator.New(int(opts.Cols), int(opts.Rows)),
 		input:      make(chan []byte, 256),
 		outputSig:  make(chan struct{}, 1),
 		statusSig:  make(chan struct{}, 1),
 		done:       make(chan struct{}),
 		pid:        cmd.Process.Pid,
 		pgid:       cmd.Process.Pid, // setsid makes the child its own group leader
+	}
+	if detector, err := agent.NewDetector(opts.Agent); err == nil {
+		s.detector = detector
 	}
 	if marker, ok := procStart(s.pid); ok {
 		s.startMarker = marker
@@ -173,6 +188,9 @@ func (s *Session) Name() string { return s.name }
 
 // AgentName returns the configured agent name.
 func (s *Session) AgentName() string { return s.agentName }
+
+// Worktree returns the session worktree path (empty if none).
+func (s *Session) Worktree() string { return s.worktree }
 
 // Agent returns the agent definition the session runs.
 func (s *Session) Agent() config.Agent { return s.agent }
@@ -230,11 +248,71 @@ func (s *Session) readLoop() {
 			s.ring.Write(chunk)
 			s.log.Write(chunk)
 			s.ring.SetDurable(s.log.DurableSeq())
+			s.observe(chunk)
 			s.poke(s.outputSig)
 		}
 		if err != nil {
 			return
 		}
+	}
+}
+
+// observe feeds the screen model and applies the detector's verdict.
+func (s *Session) observe(chunk []byte) {
+	s.screenMu.Lock()
+	s.screen.Write(chunk)
+	_, rows := s.screen.Size()
+	lines := s.screen.BottomLines(agent.BottomLines(s.agent, rows))
+	s.screenMu.Unlock()
+
+	if s.detector == nil {
+		return
+	}
+	s.applyVerdict(s.detector.Evaluate(lines))
+}
+
+// applyVerdict maps a verdict onto the status machine. Only medium+ verdicts
+// count; heuristic flips wait 500ms for stability and are spaced at least a
+// second apart.
+func (s *Session) applyVerdict(v agent.Verdict) {
+	if v.Confidence < agent.ConfidenceMedium {
+		return
+	}
+	var target Status
+	switch v.State {
+	case agent.StateBusy:
+		target = StatusWorking
+	case agent.StateWaiting:
+		target = StatusWaiting
+	default:
+		return
+	}
+
+	s.mu.Lock()
+	if time.Since(s.lastHeuristic) < time.Second {
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+
+	before := s.status.Current()
+	gen, wait := s.status.Propose(target)
+	if wait {
+		time.AfterFunc(500*time.Millisecond, func() {
+			if _, ok := s.status.Confirm(gen); ok {
+				s.mu.Lock()
+				s.lastHeuristic = time.Now()
+				s.mu.Unlock()
+				s.poke(s.statusSig)
+			}
+		})
+		return
+	}
+	if s.status.Current() != before {
+		s.mu.Lock()
+		s.lastHeuristic = time.Now()
+		s.mu.Unlock()
+		s.poke(s.statusSig)
 	}
 }
 
@@ -327,6 +405,9 @@ func (s *Session) Resize(cols, rows uint16) error {
 	if err := pty.Setsize(s.ptmx, &pty.Winsize{Rows: rows, Cols: cols}); err != nil {
 		return fmt.Errorf("daemon: resize: %w", err)
 	}
+	s.screenMu.Lock()
+	s.screen.Resize(int(cols), int(rows))
+	s.screenMu.Unlock()
 	s.log.Resize(int(cols), int(rows))
 	return nil
 }

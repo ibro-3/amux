@@ -26,10 +26,11 @@ const DefaultWindow = 1 << 20
 
 // SessionInfo is the JSON view of a session for `amux ls` and the TUI.
 type SessionInfo struct {
-	Name   string `json:"name"`
-	Agent  string `json:"agent"`
-	Status Status `json:"status"`
-	PID    int    `json:"pid"`
+	Name     string `json:"name"`
+	Agent    string `json:"agent"`
+	Status   Status `json:"status"`
+	PID      int    `json:"pid"`
+	Worktree string `json:"worktree,omitempty"`
 }
 
 // writerRef is the client currently allowed to send input to a session.
@@ -214,10 +215,22 @@ func (s *Server) Close() error {
 		c.close()
 	}
 	var errs []error
-	for _, sess := range sessions {
+	for name, sess := range sessions {
 		if err := sess.Kill(); err != nil && !errors.Is(err, ErrIdentityMismatch) {
 			errs = append(errs, err)
 		}
+		// Let the exit watcher finish its state write before returning.
+		s.mu.Lock()
+		watcher := s.watchers[sess.Name()]
+		delete(s.watchers, sess.Name())
+		s.mu.Unlock()
+		if watcher != nil {
+			select {
+			case <-watcher:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		_ = name
 	}
 	if s.ln != nil {
 		s.ln.Close()
@@ -256,7 +269,7 @@ func (s *Server) list() []SessionInfo {
 	defer s.mu.Unlock()
 	out := make([]SessionInfo, 0, len(s.sessions))
 	for _, sess := range s.sessions {
-		out = append(out, SessionInfo{Name: sess.Name(), Agent: sess.AgentName(), Status: sess.Status(), PID: sess.PID()})
+		out = append(out, SessionInfo{Name: sess.Name(), Agent: sess.AgentName(), Status: sess.Status(), PID: sess.PID(), Worktree: sess.Worktree()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -313,6 +326,7 @@ type newParams struct {
 	BaseBranch   string `json:"base_branch"`
 	BaseWorktree string `json:"base_worktree"`
 	BaseCommit   string `json:"base_commit"`
+	Resume       bool   `json:"resume"`
 }
 
 type inputParams struct {
@@ -466,6 +480,9 @@ func (s *Server) newSession(p newParams) (SessionInfo, error) {
 	if err != nil {
 		return SessionInfo{}, err
 	}
+	if p.Resume && len(def.ResumeArgs) > 0 {
+		def.Args = append(def.Args, def.ResumeArgs...)
+	}
 
 	s.mu.Lock()
 	name := p.Name
@@ -487,6 +504,7 @@ func (s *Server) newSession(p newParams) (SessionInfo, error) {
 		AgentName:  p.Agent,
 		Agent:      def,
 		Dir:        p.Dir,
+		Worktree:   p.Worktree,
 		LogDir:     filepath.Join(s.stateDir, "logs"),
 		SocketPath: s.socketPath,
 	})

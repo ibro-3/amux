@@ -70,8 +70,8 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [x] Temp-repo test matrix passes (merge, conflict, dirty base, base elsewhere, untracked files, remove)
 
 ### Phase 6: Detection and fan-out
-- [ ] Task 16: Screen-based waiting detection with confidence and hysteresis
-- [ ] Task 17: Fan-out (selection, templating, confirmation, per-target report, queue-if-busy)
+- [x] Task 16: Screen-based waiting detection with confidence and hysteresis
+- [x] Task 17: Fan-out (selection, templating, confirmation, per-target report, queue-if-busy)
 
 ### Checkpoint: Phase 6
 - [ ] Corpus test: no false `waiting` during long tool calls; real agent detected medium+

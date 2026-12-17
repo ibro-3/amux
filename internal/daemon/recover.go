@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"amux/internal/logging"
 )
 
 // Recover rebuilds session records from whatever is readable in the state
@@ -91,19 +93,31 @@ func Discard(stateDir string, discardWorktrees bool) (worktrees []string, err er
 
 // ReconcileState loads persisted sessions after a daemon restart. Live
 // unknown processes are reported as orphans (never adopted); dead
-// non-terminal ones become crashed. Updated records are saved back.
+// non-terminal ones become crashed. Updated records are saved back, and log
+// retention runs against the same active set.
 func (s *Server) ReconcileState() (problems []Problem, orphans []string) {
 	metas, problems := s.store.List()
+
+	active := make(map[string]bool, len(metas))
 	for _, m := range metas {
 		updated, orphan := m.Reconcile()
 		if orphan {
 			orphans = append(orphans, m.Name)
+			active[m.Name] = true
 		}
 		if updated.Status != m.Status {
 			if err := s.store.Save(updated); err != nil {
 				problems = append(problems, Problem{Name: m.Name, Err: err})
 			}
 		}
+	}
+
+	if _, err := logging.Prune(filepath.Join(s.stateDir, "logs"), logging.PrunePolicy{
+		KeepSessions: s.cfg.Defaults.RetentionSessions,
+		KeepBytes:    s.cfg.Defaults.RetentionBytes,
+		Active:       active,
+	}); err != nil {
+		problems = append(problems, Problem{Err: err})
 	}
 	return problems, orphans
 }

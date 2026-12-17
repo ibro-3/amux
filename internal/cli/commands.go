@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -120,6 +121,15 @@ func daemonForeground(stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "amux: %d orphaned session processes (run amux orphans)\n", len(orphans))
 	}
 	fmt.Fprintf(stderr, "amux daemon: listening on %s\n", srv.SocketPath())
+
+	// A SIGTERM from systemd/logout closes the daemon cleanly; live sessions
+	// follow the stop policy (Close kills them, like stop --force).
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		srv.Close()
+	}()
 
 	if err := srv.Serve(); err != nil {
 		fmt.Fprintf(stderr, "amux: %v\n", err)
@@ -639,8 +649,72 @@ func runAttach(args []string, stdout, stderr io.Writer) int {
 }
 
 func runRestore(args []string, stdout, stderr io.Writer) int {
-	fmt.Fprintln(stderr, "amux: restore is not implemented yet")
-	return 1
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	all := fs.Bool("all", false, "restore every recorded session")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if !*all && fs.NArg() != 1 {
+		fmt.Fprintln(stderr, "amux restore: name a session or pass --all")
+		return 2
+	}
+	want := ""
+	if fs.NArg() == 1 {
+		want = fs.Arg(0)
+	}
+
+	store := daemon.NewStore(config.DefaultStateDir())
+	metas, problems := store.List()
+	for _, p := range problems {
+		fmt.Fprintf(stderr, "amux: %s: %v\n", p.Name, p.Err)
+	}
+
+	c, err := connect(true)
+	if err != nil {
+		fmt.Fprintf(stderr, "amux: %v\n", err)
+		return 1
+	}
+	defer c.Close()
+
+	matched := 0
+	failed := 0
+	for _, m := range metas {
+		if want != "" && m.Name != want {
+			continue
+		}
+		matched++
+
+		params := map[string]any{
+			"agent":  m.Agent,
+			"name":   m.Name,
+			"dir":    m.Dir,
+			"resume": true,
+		}
+		if m.Worktree != "" {
+			params["dir"] = m.Worktree
+			params["repo_root"] = m.RepoRoot
+			params["worktree"] = m.Worktree
+			params["branch"] = m.Branch
+			params["base_branch"] = m.BaseBranch
+			params["base_commit"] = m.BaseCommit
+		}
+		if err := c.Request("session.new", params, nil); err != nil {
+			fmt.Fprintf(stderr, "amux: restore %s: %v\n", m.Name, err)
+			failed++
+			continue
+		}
+		fmt.Fprintln(stdout, "restored "+m.Name)
+	}
+
+	if want != "" && matched == 0 {
+		fmt.Fprintf(stderr, "amux: no recorded session %q\n", want)
+		return 1
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
 }
 
 func runHook(args []string, stdout, stderr io.Writer) int {

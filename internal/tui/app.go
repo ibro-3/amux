@@ -286,7 +286,8 @@ func (m Model) killSelected(name string) tea.Cmd {
 	}
 }
 
-// sendFanout sends one prompt to every marked session.
+// sendFanout sends one prompt to every marked session, interpolating
+// {{session}}, {{agent}} and {{worktree}} per target.
 func (m Model) sendFanout(text string) tea.Cmd {
 	c := m.ctrl
 	targets := m.markedNames()
@@ -295,10 +296,20 @@ func (m Model) sendFanout(text string) tea.Cmd {
 			targets = []string{name}
 		}
 	}
+	byName := make(map[string]daemon.SessionInfo, len(m.sessions))
+	for _, s := range m.sessions {
+		byName[s.Name] = s
+	}
 	return func() tea.Msg {
 		var failed []string
 		for _, name := range targets {
-			if err := c.Request("session.input", map[string]any{"name": name, "data": []byte(text + "\r")}, nil); err != nil {
+			info := byName[name]
+			msg := strings.NewReplacer(
+				"{{session}}", name,
+				"{{agent}}", info.Agent,
+				"{{worktree}}", info.Worktree,
+			).Replace(text)
+			if err := c.Request("session.input", map[string]any{"name": name, "data": []byte(msg + "\r")}, nil); err != nil {
 				failed = append(failed, name)
 			}
 		}

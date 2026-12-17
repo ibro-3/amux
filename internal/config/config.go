@@ -47,6 +47,8 @@ type Agent struct {
 	PromptDelay    Duration          `toml:"prompt_delay"`
 	ResumeArgs     []string          `toml:"resume_args"`
 	Supervised     bool              `toml:"supervised"`
+	// BottomLines is how many screen rows the detector reads (0 = default 8).
+	BottomLines int `toml:"bottom_lines"`
 }
 
 // Duration is a time.Duration parsed from TOML strings like "250ms".

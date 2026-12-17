@@ -271,3 +271,28 @@ func TestRingEvictsOnlyDurable(t *testing.T) {
 		t.Errorf("start = %d, want 4 after capacity eviction", start)
 	}
 }
+
+func TestWaitingDetection(t *testing.T) {
+	s, err := Spawn(Options{
+		Name:   "detect",
+		Agent:  config.Agent{Command: "sh", Args: []string{"-c", `printf '\033[20;1HREADY> '; sleep 2`}, PromptPattern: `READY> `},
+		Dir:    tempDir(t),
+		LogDir: tempDir(t),
+	})
+	if err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Kill() })
+
+	deadline := time.After(5 * time.Second)
+	for {
+		if got := s.Status(); got == StatusWaiting {
+			return
+		}
+		select {
+		case <-s.StatusSignal():
+		case <-deadline:
+			t.Fatalf("status = %q, want waiting", s.Status())
+		}
+	}
+}
