@@ -29,7 +29,7 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [ ] Human reviews spike findings before detection code is written
 
 ### Phase 1: Protocol, config and logging foundations (parallelizable)
-- [ ] Task 3: Protocol codec, message types, HELLO negotiation
+- [x] Task 3: Protocol codec, message types, HELLO negotiation
 - [ ] Task 4: Config loading (TOML, defaults, validation)
 - [ ] Task 5: Built-in agent definitions
 - [ ] Task 6: Logging primitives (raw log, index, events, retention)
