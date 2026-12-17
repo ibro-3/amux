@@ -32,11 +32,11 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [x] Task 3: Protocol codec, message types, HELLO negotiation
 - [x] Task 4: Config loading (TOML, defaults, validation)
 - [x] Task 5: Built-in agent definitions
-- [ ] Task 6: Logging primitives (raw log, index, events, retention)
+- [x] Task 6: Logging primitives (raw log, index, events, retention)
 
 ### Checkpoint: Phase 1
-- [ ] `go test -race ./internal/...` passes for the four foundation packages
-- [ ] Fuzz targets for the codec run clean for at least a minute
+- [x] `go test -race ./internal/...` passes for the four foundation packages
+- [x] Fuzz targets for the codec run clean for at least a minute
 
 ### Phase 2: Daemon core
 - [ ] Task 7: Session and PTY core (spawn, ring buffer, kill with identity check, status table)
