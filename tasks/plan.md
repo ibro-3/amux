@@ -39,7 +39,7 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [x] Fuzz targets for the codec run clean for at least a minute
 
 ### Phase 2: Daemon core
-- [ ] Task 7: Session and PTY core (spawn, ring buffer, kill with identity check, status table)
+- [x] Task 7: Session and PTY core (spawn, ring buffer, kill with identity check, status table)
 - [ ] Task 8: Socket server and client subscriptions (singleton, queues, hello, events)
 - [ ] Task 9: State persistence and recovery (per-session meta, reconcile, orphan detection)
 

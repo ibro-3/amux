@@ -258,6 +258,14 @@ func (s *Session) Dropped() int64 {
 	return s.dropped
 }
 
+// DurableSeq returns the exclusive sequence bound of bytes the writer has
+// accepted (queued or already written). The replay ring may evict below it.
+func (s *Session) DurableSeq() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nextSeq
+}
+
 // Flush waits until everything queued so far has been written.
 func (s *Session) Flush() error {
 	barrier := make(chan struct{})
