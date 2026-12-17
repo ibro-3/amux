@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 	"syscall"
+	"time"
 
 	"amux/internal/agent"
 	"amux/internal/config"
@@ -42,6 +44,7 @@ type Server struct {
 	stateDir string
 	build    string
 	window   int64
+	store    *Store
 
 	ln         net.Listener
 	socketPath string
@@ -64,6 +67,7 @@ func New(cfg config.Config, stateDir, build string) *Server {
 		stateDir: stateDir,
 		build:    build,
 		window:   DefaultWindow,
+		store:    NewStore(stateDir),
 		sessions: make(map[string]*Session),
 		clients:  make(map[*client]struct{}),
 		writers:  make(map[string]writerRef),
@@ -446,6 +450,21 @@ func (s *Server) newSession(p newParams) (SessionInfo, error) {
 	s.sessions[name] = sess
 	s.mu.Unlock()
 
+	if err := s.store.Save(Meta{
+		Name:        name,
+		Agent:       p.Agent,
+		Command:     def.Command,
+		Args:        def.Args,
+		Dir:         p.Dir,
+		PID:         sess.PID(),
+		StartMarker: sess.StartMarker(),
+		Status:      sess.Status(),
+		ResumeArgs:  def.ResumeArgs,
+		CreatedAt:   time.Now(),
+	}); err != nil {
+		return SessionInfo{}, fmt.Errorf("daemon: persist session: %w", err)
+	}
+
 	if p.Prompt != "" {
 		// v0.1 sends immediately; ready detection refines this later.
 		if _, err := sess.Write([]byte(p.Prompt + "\r")); err != nil {
@@ -462,6 +481,15 @@ func (s *Server) newSession(p newParams) (SessionInfo, error) {
 // they are closed so their worktrees can be cleaned up.
 func (s *Server) watchExit(sess *Session) {
 	<-sess.Done()
+	if m, err := s.store.Load(sess.Name()); err == nil {
+		m.Status = sess.Status()
+		if code, err := sess.ExitCode(); err == nil {
+			m.ExitCode = code
+		}
+		if err := s.store.Save(m); err != nil {
+			slog.Warn("persist session exit", "session", sess.Name(), "err", err)
+		}
+	}
 	s.broadcast(protocol.Event{Session: sess.Name(), Kind: logging.EventProcessExited, Payload: mustJSON(map[string]any{"status": sess.Status()})})
 }
 
@@ -579,6 +607,9 @@ func (s *Server) kill(name string) error {
 	}
 	s.mu.Unlock()
 
+	if err := s.store.Remove(name); err != nil {
+		slog.Warn("remove session state", "session", name, "err", err)
+	}
 	s.broadcast(protocol.Event{Session: name, Kind: logging.EventSessionRemoved})
 	return nil
 }

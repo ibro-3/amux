@@ -41,11 +41,11 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 ### Phase 2: Daemon core
 - [x] Task 7: Session and PTY core (spawn, ring buffer, kill with identity check, status table)
 - [x] Task 8: Socket server and client subscriptions (singleton, queues, hello, events)
-- [ ] Task 9: State persistence and recovery (per-session meta, reconcile, orphan detection)
+- [x] Task 9: State persistence and recovery (per-session meta, reconcile, orphan detection)
 
 ### Checkpoint: Phase 2
-- [ ] Integration test: fake agent spawned, listed, killed, reaped over a real socket
-- [ ] Corrupt-state recovery test passes
+- [x] Integration test: fake agent spawned, listed, killed, reaped over a real socket
+- [x] Corrupt-state recovery test passes
 
 ### Phase 3: CLI and raw attach (usable without the TUI)
 - [ ] Task 10: CLI subcommands (new, ls, send, close, daemon lifecycle, restore, orphans)

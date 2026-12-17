@@ -180,6 +180,13 @@ func (s *Session) Agent() config.Agent { return s.agent }
 // PID returns the agent process id.
 func (s *Session) PID() int { return s.pid }
 
+// StartMarker returns the recorded process start marker (empty if unknown).
+func (s *Session) StartMarker() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.startMarker
+}
+
 // Status returns the current status.
 func (s *Session) Status() Status { return s.status.Current() }
 
