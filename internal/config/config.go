@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -86,6 +87,25 @@ func DefaultPath() string {
 		return "config.toml"
 	}
 	return filepath.Join(dir, "amux", "config.toml")
+}
+
+// DefaultStateDir returns the platform state directory for amux. It holds
+// session metadata, logs and the running daemon's socket record.
+func DefaultStateDir() string {
+	if dir := os.Getenv("AMUX_STATE_DIR"); dir != "" {
+		return dir
+	}
+	if dir := os.Getenv("XDG_STATE_HOME"); dir != "" {
+		return filepath.Join(dir, "amux")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "amux-state")
+	}
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Application Support", "amux", "state")
+	}
+	return filepath.Join(home, ".local", "state", "amux")
 }
 
 // Load reads path on top of the defaults. A missing file is not an error.

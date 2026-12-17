@@ -101,7 +101,7 @@ func (s *Server) Listen() error {
 	}
 	s.lock = lock
 
-	path, err := defaultSocketPath()
+	path, err := DefaultSocketPath()
 	if err != nil {
 		return err
 	}
@@ -126,8 +126,8 @@ func (s *Server) Listen() error {
 	return nil
 }
 
-// defaultSocketPath returns a short, user-only socket path.
-func defaultSocketPath() (string, error) {
+// DefaultSocketPath returns a short, user-only socket path.
+func DefaultSocketPath() (string, error) {
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if base == "" {
 		base = os.TempDir()
@@ -219,6 +219,8 @@ func (s *Server) Close() error {
 	if s.ln != nil {
 		s.ln.Close()
 		os.Remove(s.socketPath)
+		// Leave no empty per-user runtime dir behind.
+		os.Remove(filepath.Dir(s.socketPath))
 	}
 	if s.lock != nil {
 		s.lock.Close()
@@ -327,11 +329,43 @@ type subscribeResult struct {
 	From   uint64 `json:"from"`
 }
 
+// daemonInfo is the `daemon.info` result.
+type daemonInfo struct {
+	PID      int    `json:"pid"`
+	Version  string `json:"version"`
+	Sessions int    `json:"sessions"`
+}
+
 func (s *Server) handleRequest(c *client, req protocol.Request) {
 	var result any
 	var reqErr error
+	var stopAfter bool
 
 	switch req.Method {
+	case "daemon.info":
+		s.mu.Lock()
+		result = daemonInfo{PID: os.Getpid(), Version: s.build, Sessions: len(s.sessions)}
+		s.mu.Unlock()
+
+	case "daemon.stop":
+		var p struct {
+			Force bool `json:"force"`
+		}
+		if len(req.Params) > 0 {
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				reqErr = err
+				break
+			}
+		}
+		s.mu.Lock()
+		live := len(s.sessions)
+		s.mu.Unlock()
+		if live > 0 && !p.Force {
+			reqErr = fmt.Errorf("daemon: %d live sessions; use --force to kill them", live)
+		} else {
+			stopAfter = true
+		}
+
 	case "session.list":
 		result = s.list()
 
@@ -392,6 +426,9 @@ func (s *Server) handleRequest(c *client, req protocol.Request) {
 	}
 	if f, err := frameOf(protocol.TypeJSON, resp); err == nil {
 		c.sendCtrl(f)
+	}
+	if stopAfter {
+		go s.Close()
 	}
 }
 
@@ -528,7 +565,9 @@ func (s *Server) isWriter(c *client, name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, ok := s.writers[name]
-	return ok && w.client == c
+	// With no attached writer there is nobody to interleave with, so
+	// scripted input (amux send) is allowed.
+	return !ok || w.client == c
 }
 
 func (s *Server) subscribe(c *client, p subscribeParams) (subscribeResult, error) {

@@ -48,7 +48,7 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [x] Corrupt-state recovery test passes
 
 ### Phase 3: CLI and raw attach (usable without the TUI)
-- [ ] Task 10: CLI subcommands (new, ls, send, close, daemon lifecycle, restore, orphans)
+- [x] Task 10: CLI subcommands (new, ls, send, close, daemon lifecycle, restore, orphans)
 - [ ] Task 11: Attach passthrough with log-backed replay, prefix scanner, terminal restore
 
 ### Checkpoint: Phase 3
