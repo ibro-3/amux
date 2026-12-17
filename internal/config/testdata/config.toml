@@ -1,0 +1,22 @@
+[defaults]
+prefix = "C-b"
+worktree_dir = "/tmp/wt"
+retention_sessions = 5
+retention_bytes = 1048576
+attach_replay = 4096
+
+[agents.claude]
+command = "claude"
+args = ["--model", "sonnet"]
+prompt_pattern = '❯ '
+working_pattern = 'esc to interrupt'
+prompt_delay = "250ms"
+resume_args = ["--continue"]
+supervised = true
+
+[agents.claude.env]
+ANTHROPIC_API_KEY = "sk-test"
+
+[keys]
+detach = "x"
+filter = "/"
