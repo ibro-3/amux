@@ -303,10 +303,16 @@ type sessionParams struct {
 }
 
 type newParams struct {
-	Agent  string `json:"agent"`
-	Name   string `json:"name"`
-	Dir    string `json:"dir"`
-	Prompt string `json:"prompt"`
+	Agent        string `json:"agent"`
+	Name         string `json:"name"`
+	Dir          string `json:"dir"`
+	Prompt       string `json:"prompt"`
+	RepoRoot     string `json:"repo_root"`
+	Worktree     string `json:"worktree"`
+	Branch       string `json:"branch"`
+	BaseBranch   string `json:"base_branch"`
+	BaseWorktree string `json:"base_worktree"`
+	BaseCommit   string `json:"base_commit"`
 }
 
 type inputParams struct {
@@ -492,16 +498,22 @@ func (s *Server) newSession(p newParams) (SessionInfo, error) {
 	s.mu.Unlock()
 
 	if err := s.store.Save(Meta{
-		Name:        name,
-		Agent:       p.Agent,
-		Command:     def.Command,
-		Args:        def.Args,
-		Dir:         p.Dir,
-		PID:         sess.PID(),
-		StartMarker: sess.StartMarker(),
-		Status:      sess.Status(),
-		ResumeArgs:  def.ResumeArgs,
-		CreatedAt:   time.Now(),
+		Name:         name,
+		Agent:        p.Agent,
+		Command:      def.Command,
+		Args:         def.Args,
+		Dir:          p.Dir,
+		RepoRoot:     p.RepoRoot,
+		Worktree:     p.Worktree,
+		Branch:       p.Branch,
+		BaseBranch:   p.BaseBranch,
+		BaseWorktree: p.BaseWorktree,
+		BaseCommit:   p.BaseCommit,
+		PID:          sess.PID(),
+		StartMarker:  sess.StartMarker(),
+		Status:       sess.Status(),
+		ResumeArgs:   def.ResumeArgs,
+		CreatedAt:    time.Now(),
 	}); err != nil {
 		return SessionInfo{}, fmt.Errorf("daemon: persist session: %w", err)
 	}

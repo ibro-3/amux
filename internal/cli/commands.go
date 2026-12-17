@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +24,7 @@ import (
 	"amux/internal/daemon"
 	"amux/internal/tui"
 	"amux/internal/version"
+	"amux/internal/worktree"
 )
 
 // daemonInfo mirrors the daemon.info response.
@@ -330,13 +333,6 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "amux: %s is not a directory\n", abs)
 		return 1
 	}
-	if !*noWorktree {
-		// Worktree creation lands with the close flow; until then be
-		// explicit rather than silently ignoring the flag.
-		if _, err := os.Stat(filepath.Join(abs, ".git")); err == nil {
-			fmt.Fprintln(stderr, "amux: note: worktree support is not wired yet; running in the given directory")
-		}
-	}
 
 	c, err := connect(true)
 	if err != nil {
@@ -345,14 +341,43 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	}
 	defer c.Close()
 
-	var info daemon.SessionInfo
-	if err := c.Request("session.new", map[string]any{
+	sessionName := *name
+	if sessionName == "" {
+		sessionName = autoSessionName(c, agentName)
+	}
+
+	ctx := context.Background()
+	params := map[string]any{
 		"agent":  agentName,
-		"name":   *name,
+		"name":   sessionName,
 		"dir":    abs,
 		"prompt": *prompt,
-	}, &info); err != nil {
+	}
+	if !*noWorktree {
+		repo, err := worktree.Open(ctx, abs)
+		if err != nil {
+			fmt.Fprintf(stderr, "amux: %v\namux: pass --no-worktree to run without one\n", err)
+			return 1
+		}
+		wt, err := repo.Create(ctx, sessionName)
+		if err != nil {
+			fmt.Fprintf(stderr, "amux: %v\n", err)
+			return 1
+		}
+		params["dir"] = wt.Path
+		params["repo_root"] = wt.Root
+		params["worktree"] = wt.Path
+		params["branch"] = wt.Branch
+		params["base_branch"] = wt.BaseBranch
+		params["base_commit"] = wt.BaseCommit
+	}
+
+	var info daemon.SessionInfo
+	if err := c.Request("session.new", params, &info); err != nil {
 		fmt.Fprintf(stderr, "amux: %v\n", err)
+		if wtPath, ok := params["worktree"].(string); ok {
+			fmt.Fprintf(stderr, "amux: the worktree at %s was kept\n", wtPath)
+		}
 		return 1
 	}
 	fmt.Fprintln(stdout, info.Name)
@@ -361,6 +386,27 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 		return runAttach([]string{info.Name}, stdout, stderr)
 	}
 	return 0
+}
+
+// autoSessionName picks <agent>-<n>, the first free number.
+func autoSessionName(c *client.Client, agentName string) string {
+	var list []daemon.SessionInfo
+	if err := c.Request("session.list", nil, &list); err != nil {
+		return agentName + "-1"
+	}
+	for i := 1; ; i++ {
+		candidate := fmt.Sprintf("%s-%d", agentName, i)
+		taken := false
+		for _, s := range list {
+			if s.Name == candidate {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			return candidate
+		}
+	}
 }
 
 func runSend(args []string, stdout, stderr io.Writer) int {
@@ -444,12 +490,6 @@ func runClose(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "amux close: exactly one session is required")
 		return 2
 	}
-	_, _, _ = *merge, *keep, *remove
-	_ = *yes
-	if *merge || *keep || *remove {
-		fmt.Fprintln(stderr, "amux close: worktree actions are not wired yet")
-		return 1
-	}
 
 	c, err := connect(true)
 	if err != nil {
@@ -463,12 +503,94 @@ func runClose(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "amux: %v\n", err)
 		return 1
 	}
+
+	// Read the record before killing: the kill removes it.
+	store := daemon.NewStore(config.DefaultStateDir())
+	meta, metaErr := store.Load(name)
+
+	// The agent must be stopped before worktree operations.
 	if err := c.Request("session.kill", map[string]any{"name": name}, nil); err != nil {
 		fmt.Fprintf(stderr, "amux: %v\n", err)
 		return 1
 	}
-	fmt.Fprintln(stdout, name)
+	if metaErr != nil || meta.Worktree == "" {
+		fmt.Fprintln(stdout, name)
+		return 0
+	}
+
+	var action worktree.Action
+	switch {
+	case *merge:
+		action = worktree.ActionMerge
+	case *keep:
+		action = worktree.ActionKeep
+	case *remove:
+		action = worktree.ActionRemove
+	}
+	if action == "" {
+		if !isInteractive() {
+			fmt.Fprintln(stderr, "amux close: choose --merge, --keep or --remove (no tty for a prompt)")
+			return 2
+		}
+		fmt.Fprintf(stderr, "merge, keep or remove worktree %s? [m/k/r] ", meta.Worktree)
+		action = readAction()
+		if action == "" {
+			fmt.Fprintln(stderr, "amux close: no action chosen")
+			return 2
+		}
+	}
+
+	wt := worktree.Worktree{
+		Name:       meta.Name,
+		Root:       meta.RepoRoot,
+		Path:       meta.Worktree,
+		Branch:     meta.Branch,
+		BaseBranch: meta.BaseBranch,
+		BaseCommit: meta.BaseCommit,
+	}
+	ctx := context.Background()
+	res, err := worktree.Close(ctx, wt, worktree.CloseOptions{Action: action, Confirmed: *yes})
+	if err != nil && errors.Is(err, worktree.ErrNeedsConfirmation) && !*yes && isInteractive() {
+		fmt.Fprintln(stderr, err)
+		fmt.Fprint(stderr, "proceed anyway? [y/N] ")
+		if strings.EqualFold(readLine(), "y") {
+			res, err = worktree.Close(ctx, wt, worktree.CloseOptions{Action: action, Confirmed: true})
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "amux: %v\n", err)
+		return 1
+	}
+	for _, commit := range res.DestroyedCommits {
+		fmt.Fprintf(stderr, "amux: destroyed commit: %s\n", commit)
+	}
+	fmt.Fprintf(stdout, "closed %s (%s)\n", name, action)
 	return 0
+}
+
+// isInteractive reports whether stdin is a terminal.
+func isInteractive() bool {
+	fi, err := os.Stdin.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// readLine reads one line from stdin.
+func readLine() string {
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return strings.TrimSpace(line)
+}
+
+// readAction maps one prompt answer to a worktree action.
+func readAction() worktree.Action {
+	switch strings.ToLower(readLine()) {
+	case "m", "merge":
+		return worktree.ActionMerge
+	case "k", "keep":
+		return worktree.ActionKeep
+	case "r", "remove":
+		return worktree.ActionRemove
+	}
+	return ""
 }
 
 func runAttach(args []string, stdout, stderr io.Writer) int {

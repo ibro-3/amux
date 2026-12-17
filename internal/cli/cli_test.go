@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"amux/internal/config"
 	"amux/internal/daemon"
+	"amux/internal/worktree"
 )
 
 // isolate points amux at temp state and runtime dirs.
@@ -95,7 +98,7 @@ func TestNewSendClose(t *testing.T) {
 	isolate(t)
 	startTestDaemon(t)
 
-	code, out, stderr := runCLI(t, "new", "--name", "one", "--cwd", tempDir(t), "cat")
+	code, out, stderr := runCLI(t, "new", "--name", "one", "--no-worktree", "--cwd", tempDir(t), "cat")
 	if code != 0 {
 		t.Fatalf("new: code = %d, stderr = %q", code, stderr)
 	}
@@ -130,7 +133,7 @@ func TestDaemonStopRefusesThenForce(t *testing.T) {
 	isolate(t)
 	srv := startTestDaemon(t)
 
-	if code, _, stderr := runCLI(t, "new", "--name", "one", "--cwd", tempDir(t), "cat"); code != 0 {
+	if code, _, stderr := runCLI(t, "new", "--name", "one", "--no-worktree", "--cwd", tempDir(t), "cat"); code != 0 {
 		t.Fatalf("new: %s", stderr)
 	}
 
@@ -153,5 +156,54 @@ func TestDaemonStopRefusesThenForce(t *testing.T) {
 			t.Fatal("daemon still listening after stop --force")
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// initRepo creates a temp git repo with one commit.
+func initRepo(t *testing.T) string {
+	t.Helper()
+	dir := tempDir(t)
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	run("init", "-b", "main")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "Test")
+	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-m", "initial")
+	return dir
+}
+
+func TestNewInRepoCreatesWorktree(t *testing.T) {
+	isolate(t)
+	startTestDaemon(t)
+	repoDir := initRepo(t)
+
+	code, out, stderr := runCLI(t, "new", "--name", "one", "--cwd", repoDir, "cat")
+	if code != 0 {
+		t.Fatalf("new: code = %d, stderr = %q", code, stderr)
+	}
+	if strings.TrimSpace(out) != "one" {
+		t.Fatalf("new output = %q", out)
+	}
+
+	wtPath := worktree.Path(repoDir, "one")
+	if _, err := os.Stat(wtPath); err != nil {
+		t.Fatalf("worktree not created: %v", err)
+	}
+
+	if code, _, stderr := runCLI(t, "close", "--keep", "one"); code != 0 {
+		t.Fatalf("close --keep: code = %d, stderr = %q", code, stderr)
+	}
+	if _, err := os.Stat(wtPath); err != nil {
+		t.Fatal("keep removed the worktree")
 	}
 }

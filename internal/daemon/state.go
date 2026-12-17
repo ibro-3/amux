@@ -21,10 +21,12 @@ type Meta struct {
 	Command      string    `json:"command"`
 	Args         []string  `json:"args,omitempty"`
 	Dir          string    `json:"dir"`
+	RepoRoot     string    `json:"repo_root,omitempty"`
 	Worktree     string    `json:"worktree,omitempty"`
 	Branch       string    `json:"branch,omitempty"`
 	BaseBranch   string    `json:"base_branch,omitempty"`
 	BaseWorktree string    `json:"base_worktree,omitempty"`
+	BaseCommit   string    `json:"base_commit,omitempty"`
 	PID          int       `json:"pid,omitempty"`
 	StartMarker  string    `json:"start_marker,omitempty"`
 	Status       Status    `json:"status"`

@@ -64,10 +64,10 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 
 ### Phase 5: Worktrees
 - [x] Task 14: Worktree creation, naming, validation, rollback
-- [ ] Task 15: Close flow (merge / keep / remove, WIP commit, base verification, conflict handling)
+- [x] Task 15: Close flow (merge / keep / remove, WIP commit, base verification, conflict handling)
 
 ### Checkpoint: Phase 5
-- [ ] Temp-repo test matrix passes (merge, conflict, dirty base, base elsewhere, untracked files, remove)
+- [x] Temp-repo test matrix passes (merge, conflict, dirty base, base elsewhere, untracked files, remove)
 
 ### Phase 6: Detection and fan-out
 - [ ] Task 16: Screen-based waiting detection with confidence and hysteresis

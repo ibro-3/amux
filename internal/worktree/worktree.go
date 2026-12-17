@@ -21,6 +21,7 @@ type Repo struct {
 // Worktree is one session's worktree.
 type Worktree struct {
 	Name       string
+	Root       string
 	Path       string
 	Branch     string
 	BaseBranch string
@@ -90,6 +91,7 @@ func (r *Repo) Create(ctx context.Context, name string) (Worktree, error) {
 
 	return Worktree{
 		Name:       name,
+		Root:       r.Root,
 		Path:       path,
 		Branch:     branch,
 		BaseBranch: baseBranch,
