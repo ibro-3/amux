@@ -55,6 +55,7 @@ type Server struct {
 	sessions   map[string]*Session
 	clients    map[*client]struct{}
 	writers    map[string]writerRef
+	watchers   map[string]chan struct{}
 	nextStream uint16
 	closed     bool
 
@@ -72,6 +73,7 @@ func New(cfg config.Config, stateDir, build string) *Server {
 		sessions: make(map[string]*Session),
 		clients:  make(map[*client]struct{}),
 		writers:  make(map[string]writerRef),
+		watchers: make(map[string]chan struct{}),
 		done:     make(chan struct{}),
 	}
 }
@@ -510,15 +512,22 @@ func (s *Server) newSession(p newParams) (SessionInfo, error) {
 			return SessionInfo{}, fmt.Errorf("daemon: send prompt: %w", err)
 		}
 	}
-	go s.watchExit(sess)
+	watcher := make(chan struct{})
+	s.mu.Lock()
+	s.watchers[name] = watcher
+	s.mu.Unlock()
+	go s.watchExit(sess, watcher)
 	s.broadcast(protocol.Event{Session: name, Kind: logging.EventSessionCreated})
 
 	return SessionInfo{Name: name, Agent: p.Agent, Status: sess.Status(), PID: sess.PID()}, nil
 }
 
-// watchExit broadcasts the process exit; crashed sessions stay listed until
-// they are closed so their worktrees can be cleaned up.
-func (s *Server) watchExit(sess *Session) {
+// watchExit persists the final status and broadcasts the exit; crashed
+// sessions stay listed until they are closed so their worktrees can be
+// cleaned up. watcher is closed when the watcher is finished, so kill can
+// order its state removal after it.
+func (s *Server) watchExit(sess *Session, watcher chan struct{}) {
+	defer close(watcher)
 	<-sess.Done()
 	if m, err := s.store.Load(sess.Name()); err == nil {
 		m.Status = sess.Status()
@@ -640,6 +649,19 @@ func (s *Server) kill(name string) error {
 	s.mu.Lock()
 	delete(s.sessions, name)
 	delete(s.writers, name)
+	watcher := s.watchers[name]
+	delete(s.watchers, name)
+	s.mu.Unlock()
+
+	// The exit watcher may still be writing meta.json; wait so Remove is last.
+	if watcher != nil {
+		<-watcher
+	}
+	if err := s.store.Remove(name); err != nil {
+		slog.Warn("remove session state", "session", name, "err", err)
+	}
+
+	s.mu.Lock()
 	for c := range s.clients {
 		c.mu.Lock()
 		for stream, sub := range c.subs {
@@ -652,9 +674,6 @@ func (s *Server) kill(name string) error {
 	}
 	s.mu.Unlock()
 
-	if err := s.store.Remove(name); err != nil {
-		slog.Warn("remove session state", "session", name, "err", err)
-	}
 	s.broadcast(protocol.Event{Session: name, Kind: logging.EventSessionRemoved})
 	return nil
 }

@@ -21,7 +21,7 @@ func testConfig() config.Config {
 
 func startServer(t *testing.T, cfg config.Config) *Server {
 	t.Helper()
-	s := New(cfg, t.TempDir(), "test")
+	s := New(cfg, tempDir(t), "test")
 	if err := s.Listen(); err != nil {
 		t.Fatalf("Listen: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestServerEndToEnd(t *testing.T) {
 	c := dialServer(t, s)
 
 	var info SessionInfo
-	c.request("session.new", newParams{Agent: "cat", Name: "one", Dir: t.TempDir()}, &info)
+	c.request("session.new", newParams{Agent: "cat", Name: "one", Dir: tempDir(t)}, &info)
 	if info.Name != "one" || info.Agent != "cat" || info.PID == 0 {
 		t.Fatalf("session.new = %+v", info)
 	}
@@ -222,7 +222,7 @@ func TestServerEndToEnd(t *testing.T) {
 }
 
 func TestServerSingleton(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDir(t)
 	s1 := New(testConfig(), dir, "test")
 	if err := s1.Listen(); err != nil {
 		t.Fatalf("first Listen: %v", err)
@@ -265,7 +265,7 @@ func TestWriterRole(t *testing.T) {
 	c1 := dialServer(t, s)
 	c2 := dialServer(t, s)
 
-	c1.request("session.new", newParams{Agent: "cat", Name: "one", Dir: t.TempDir()}, nil)
+	c1.request("session.new", newParams{Agent: "cat", Name: "one", Dir: tempDir(t)}, nil)
 
 	var sub1 subscribeResult
 	c1.request("session.subscribe", subscribeParams{Name: "one", Kind: "attach"}, &sub1)
@@ -292,7 +292,7 @@ func TestSlowSubscriberDoesNotBlockReader(t *testing.T) {
 	s.window = 64
 	c := dialServer(t, s)
 
-	c.request("session.new", newParams{Agent: "cat", Name: "one", Dir: t.TempDir()}, nil)
+	c.request("session.new", newParams{Agent: "cat", Name: "one", Dir: tempDir(t)}, nil)
 	c.request("session.subscribe", subscribeParams{Name: "one", Kind: "attach"}, nil)
 
 	// More input than the window; no acks are sent, so the subscription must stall.

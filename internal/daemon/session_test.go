@@ -19,8 +19,8 @@ func spawnTest(t *testing.T, command string, args ...string) *Session {
 	s, err := Spawn(Options{
 		Name:   "test",
 		Agent:  config.Agent{Command: command, Args: args},
-		Dir:    t.TempDir(),
-		LogDir: t.TempDir(),
+		Dir:    tempDir(t),
+		LogDir: tempDir(t),
 	})
 	if err != nil {
 		t.Fatalf("Spawn: %v", err)
@@ -173,8 +173,8 @@ func TestInputQueueFull(t *testing.T) {
 	s, err := Spawn(Options{
 		Name:       "q",
 		Agent:      config.Agent{Command: "sleep", Args: []string{"30"}},
-		Dir:        t.TempDir(),
-		LogDir:     t.TempDir(),
+		Dir:        tempDir(t),
+		LogDir:     tempDir(t),
 		InputQueue: 4,
 	})
 	if err != nil {

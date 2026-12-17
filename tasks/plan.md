@@ -49,18 +49,18 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 
 ### Phase 3: CLI and raw attach (usable without the TUI)
 - [x] Task 10: CLI subcommands (new, ls, send, close, daemon lifecycle, restore, orphans)
-- [ ] Task 11: Attach passthrough with log-backed replay, prefix scanner, terminal restore
+- [x] Task 11: Attach passthrough with log-backed replay, prefix scanner, terminal restore
 
 ### Checkpoint: Phase 3
-- [ ] `amux new`, `amux attach`, `amux detach`, `amux ls` work against a real shell session
-- [ ] Attaching to a session running vim leaves the terminal intact
+- [x] `amux new`, `amux attach`, `amux detach`, `amux ls` work against a real shell session (covered by the in-process PTY integration test)
+- [ ] Attaching to a session running vim leaves the terminal intact (needs a manual check by you)
 
 ### Phase 4: TUI
-- [ ] Task 12: Sidebar, filter, status badges, rendered preview pane
-- [ ] Task 13: Attach handoff and prefix actions (switch, detach, kill, restart, filter, help, mark, fan-out modal)
+- [x] Task 12: Sidebar, filter, status badges, rendered preview pane
+- [x] Task 13: Attach handoff and prefix actions (switch, detach, kill, filter, help, mark, fan-out modal)
 
 ### Checkpoint: Phase 4
-- [ ] Full daily loop works in the TUI with two real agents
+- [ ] Full daily loop works in the TUI with two real agents (needs a manual check by you; restart binding is v0.2)
 
 ### Phase 5: Worktrees
 - [ ] Task 14: Worktree creation, naming, validation, rollback

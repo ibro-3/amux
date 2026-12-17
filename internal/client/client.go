@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"amux/internal/daemon"
@@ -22,6 +23,8 @@ type Client struct {
 	// Pending collects DATA frames that arrived before the response they
 	// belong with (a subscription can start streaming immediately).
 	Pending []protocol.Data
+
+	mu sync.Mutex
 }
 
 // Dial connects to the daemon socket recorded in stateDir (or the default
@@ -70,8 +73,11 @@ func socketPath(stateDir string) (string, error) {
 }
 
 // Request sends a method call and decodes its result. Interleaved events are
-// collected in Events.
+// collected in Events. Requests are serialized: one connection has one reader.
 func (c *Client) Request(method string, params, result any) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	c.nextID++
 	req := protocol.Request{ID: c.nextID, Method: method}
 	if params != nil {

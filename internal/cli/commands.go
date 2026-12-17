@@ -14,10 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"amux/internal/attach"
 	"amux/internal/client"
 	"amux/internal/config"
 	"amux/internal/daemon"
+	"amux/internal/tui"
 	"amux/internal/version"
 )
 
@@ -29,8 +32,20 @@ type daemonInfo struct {
 }
 
 func runTUI(stdout, stderr io.Writer) int {
-	fmt.Fprintln(stderr, "amux: tui not implemented yet")
-	return 1
+	c, err := connect(true)
+	if err != nil {
+		fmt.Fprintf(stderr, "amux: %v\n", err)
+		return 1
+	}
+	defer c.Close()
+
+	m := tui.New(tui.Options{Client: c, StateDir: config.DefaultStateDir()})
+	p := tea.NewProgram(m)
+	if _, err := p.Run(); err != nil {
+		fmt.Fprintf(stderr, "amux: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 // daemonAlive reports whether a daemon answers on the socket.
