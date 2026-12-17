@@ -7,7 +7,7 @@ User story: *As one developer running several coding agents, I open amux, see wh
 
 ## Tech Stack
 - Go (current stable), module path `amux`
-- Approved runtime dependencies: `creack/pty`, `bubbletea`, `lipgloss`, and one terminal emulator (`charmbracelet/x/vt` preferred, `vt10x` fallback — decided by the spike)
+- Approved runtime dependencies: `creack/pty`, `bubbletea`, `lipgloss`, and one terminal emulator (`charm.land/cvt` — decided by the spike; its predecessor `charmbracelet/x/vt` is deprecated)
 - Everything else stdlib: `flag`, `slog`, `testing`, `regexp`, `text/template`, `encoding/json`. No cobra, viper or testify.
 - Platforms: Linux (development), macOS (GitHub Actions CI)
 

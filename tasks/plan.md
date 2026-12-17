@@ -21,11 +21,11 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 
 ### Phase 0: Scaffolding and spike (fail fast on the riskiest unknowns)
 - [x] Task 1: Repository scaffolding (go.mod, .gitignore, cmd entry, subcommand dispatch)
-- [ ] Task 2: Agent TUI spike (capture real screens, choose emulator, derive patterns)
+- [x] Task 2: Agent TUI spike (capture real screens, choose emulator, derive patterns)
 
 ### Checkpoint: Phase 0
-- [ ] `go build ./...` and `go test ./...` pass on the skeleton
-- [ ] Emulator choice and per-agent patterns exist in docs/spike.md
+- [x] `go build ./...` and `go test ./...` pass on the skeleton
+- [x] Emulator choice and per-agent patterns exist in docs/spike.md
 - [ ] Human reviews spike findings before detection code is written
 
 ### Phase 1: Protocol, config and logging foundations (parallelizable)
