@@ -78,17 +78,17 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [ ] Fan-out reaches three sessions with a per-target report
 
 ### Phase 7: Restore and hardening
-- [ ] Task 18: Restore (resume args, worktree reuse, stale status reconciliation)
-- [ ] Task 19: Retention pruning and memory caps
-- [ ] Task 20: Terminal-mode hardening, stale socket handling, daemon log rotation
+- [x] Task 18: Restore (resume args, worktree reuse, stale status reconciliation)
+- [x] Task 19: Retention pruning and memory caps
+- [ ] Task 20: Terminal-mode hardening, stale socket handling, daemon log rotation (partial: stale socket, SIGTERM and ack tombstones done; log rotation, viewer liveness and detached query answering remain - see docs/known-limitations.md)
 
 ### Checkpoint: Phase 7
 - [ ] Daemon restart --force then restore brings sessions back with resume where configured
 
 ### Phase 8: CI, docs and final verification
-- [ ] Task 21: GitHub Actions macOS workflow plus PTY smoke tests
-- [ ] Task 22: README and known-limitations docs
-- [ ] Task 23: Final verification against SPEC success criteria
+- [x] Task 21: GitHub Actions macOS workflow plus PTY smoke tests
+- [x] Task 22: README and known-limitations docs
+- [ ] Task 23: Final verification against SPEC success criteria (automated gate green; manual items listed in the report)
 
 ### Checkpoint: Complete
 - [ ] `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green on Linux
