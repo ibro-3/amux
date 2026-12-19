@@ -9,7 +9,7 @@ An agent-aware terminal multiplexer: a daemon owns your AI-agent sessions, and a
 
 ## Requirements
 
-TTY, UTF-8, and a terminal of at least 80x24. Truecolor, mouse and bracketed paste are used when available. Supported platforms: Linux and macOS.
+TTY, UTF-8, and a terminal of at least 40x10 (80x24 recommended). Truecolor, mouse and bracketed paste are used when available. Supported platforms: Linux and macOS.
 
 ## Install
 
@@ -29,7 +29,7 @@ amux attach docs                       # attach directly (Ctrl-a d to detach)
 amux close docs --merge                # stop it and merge its worktree
 ```
 
-In the TUI: `j`/`k` move, `enter` attaches, `/` filters, `space` marks, `f` fans out, `x` closes, `q` quits.
+In the TUI: `j`/`k` move, `enter` attaches, `/` filters, `space` marks, `f` fans out, `x` closes (asks first), `q` quits, `?` shows help.
 
 ## Configuration
 

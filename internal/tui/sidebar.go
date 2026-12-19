@@ -1,32 +1,23 @@
 package tui
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"amux/internal/daemon"
 )
 
 // attentionRank orders sessions by how much they need the user.
 func attentionRank(st daemon.Status) int {
-	switch st {
-	case daemon.StatusWaiting:
-		return 0
-	case daemon.StatusCrashed:
-		return 1
-	case daemon.StatusWorking:
-		return 2
-	case daemon.StatusStarting:
-		return 3
-	case daemon.StatusDone:
-		return 4
-	case daemon.StatusExited:
-		return 5
+	for i, s := range statusOrder {
+		if s == st {
+			return i
+		}
 	}
-	return 6
+	return len(statusOrder)
 }
 
 // sortSessions returns a copy sorted by attention, then name.
@@ -78,29 +69,78 @@ func badge(st daemon.Status) string {
 	return "?"
 }
 
-// sessionLine formats one sidebar row.
-func sessionLine(s daemon.SessionInfo, selected, marked bool, width int) string {
+// sessionLine formats and styles one sidebar row. width is the full sidebar
+// width, cursor column included.
+func (m Model) sessionLine(s daemon.SessionInfo, selected bool, width int) string {
 	cursor := "  "
 	if selected {
 		cursor = "▸ "
 	}
 	mark := " "
-	if marked {
+	if m.marked[s.Name] {
 		mark = "*"
 	}
-	line := fmt.Sprintf("%s%s %s %-14s %s", cursor, mark, badge(s.Status), truncate(s.Name, 14), s.Agent)
+
+	// Column budget: cursor(2) mark(1) space badge(1) space, then name and agent.
+	const prefix = 6
+	rest := max(width-prefix, 6)
+	agentW := min(rest/3, 10)
+	nameW := rest - agentW
+	if agentW > 0 {
+		nameW--
+	}
+	if agentW < 3 {
+		agentW = 0
+		nameW = rest
+	}
+
+	name := truncate(s.Name, nameW)
+	agent := truncate(s.Agent, agentW)
+
+	line := cursor
+	if selected {
+		line = m.st.selected.Render(cursor)
+	}
+	markText := mark
+	if mark == "*" {
+		markText = m.st.marked.Render(mark)
+	}
+	nameText := padRight(name, nameW)
+	if selected {
+		nameText = m.st.selected.Render(nameText)
+	}
+	line += markText + " " + m.st.statusStyle(s.Status).Render(badge(s.Status)) + " " + nameText
+	if agent != "" {
+		line += " " + m.st.dim.Render(agent)
+	}
 	return truncate(line, width)
 }
 
-// renderSidebar draws the session list.
+// renderSidebar draws the session list, windowed so the cursor is always
+// visible.
 func (m Model) renderSidebar(width, rows int) string {
 	visible := m.visible()
-	lines := make([]string, 0, rows)
-	for i, s := range visible {
-		lines = append(lines, sessionLine(s, i == m.cursor, m.marked[s.Name], width))
+	start := 0
+	if rows > 0 && len(visible) > rows {
+		start = m.cursor - rows/2
+		if start < 0 {
+			start = 0
+		}
+		if start > len(visible)-rows {
+			start = len(visible) - rows
+		}
 	}
-	if len(lines) == 0 {
-		lines = append(lines, "  no sessions")
+	lines := make([]string, 0, rows)
+	for i := start; i < len(visible) && len(lines) < rows; i++ {
+		lines = append(lines, m.sessionLine(visible[i], i == m.cursor, width))
+	}
+	if len(visible) == 0 {
+		if m.filter != "" {
+			lines = append(lines, m.st.dim.Render(truncate("  no match for \""+m.filter+"\"", width)))
+		} else {
+			lines = append(lines, m.st.dim.Render("  no sessions"))
+			lines = append(lines, m.st.dim.Render(truncate("  amux new <agent>", width)))
+		}
 	}
 	for len(lines) < rows {
 		lines = append(lines, "")
@@ -108,44 +148,56 @@ func (m Model) renderSidebar(width, rows int) string {
 	return strings.Join(lines[:rows], "\n")
 }
 
-// renderPreview draws the selected session's screen.
-func (m Model) renderPreview(width, rows int) string {
-	out := make([]string, rows)
-	if m.preview == nil {
-		out[0] = "  select a session"
-		return strings.Join(out, "\n")
+// previewTitle is the context line above the rendered preview.
+func (m Model) previewTitle(width int) string {
+	name := m.selectedName()
+	if name == "" {
+		return m.st.dim.Render(" no session selected")
 	}
-	lines := strings.Split(m.preview.render(), "\n")
-	for i := 0; i < rows; i++ {
-		if i < len(lines) {
-			out[i] = truncate(lines[i], width)
+	var s daemon.SessionInfo
+	for _, cand := range m.sessions {
+		if cand.Name == name {
+			s = cand
+			break
 		}
 	}
-	return strings.Join(out, "\n")
+	line := " " + m.st.title.Render(name) + "  " +
+		m.st.statusStyle(s.Status).Render(badge(s.Status)+" "+string(s.Status))
+	if s.Agent != "" {
+		line += m.st.dim.Render("  " + s.Agent)
+	}
+	return truncate(line, width)
 }
 
-// truncate cuts s to width display columns.
+// renderPreview draws the selected session's screen under a context line.
+func (m Model) renderPreview(width, rows int) string {
+	out := make([]string, 0, rows)
+	if rows > 0 {
+		out = append(out, m.previewTitle(width))
+	}
+	if m.preview == nil {
+		if m.selectedName() != "" {
+			out = append(out, m.st.dim.Render(" waiting for preview…"))
+		}
+	} else {
+		lines := strings.Split(m.preview.render(), "\n")
+		for i := 0; i < rows-1 && i < len(lines); i++ {
+			out = append(out, truncate(lines[i], width))
+		}
+	}
+	for len(out) < rows {
+		out = append(out, "")
+	}
+	return strings.Join(out[:rows], "\n")
+}
+
+// truncate cuts s to width display columns on grapheme boundaries, keeping
+// ANSI sequences intact.
 func truncate(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	if lipgloss.Width(s) <= width {
-		return s
-	}
-	if width == 1 {
-		return "…"
-	}
-	var b strings.Builder
-	used := 0
-	for _, r := range s {
-		rw := lipgloss.Width(string(r))
-		if used+rw > width-1 {
-			break
-		}
-		b.WriteRune(r)
-		used += rw
-	}
-	return b.String() + "…"
+	return ansi.Truncate(s, width, "…")
 }
 
 // padRight pads s with spaces to width display columns.

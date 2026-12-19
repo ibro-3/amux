@@ -1,0 +1,24 @@
+ amux · 4 sessions · 1 waiting · 1 crashed · 1 working · 1 done
+    ● claude-1      claude│ gemini-3  ✗ crashed  gemini
+▸   ✗ gemini-3      gemini│ waiting for preview…
+  * ◐ codex-2       codex │
+    ✓ opencode-4    openc…│
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+ j/k move  enter attach  / filter  space mark  f fan-out  x close  ? help

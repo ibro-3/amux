@@ -10,10 +10,21 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"amux/internal/client"
 	"amux/internal/daemon"
 )
+
+// The smallest terminal the layout supports; below this a message is shown
+// instead of a broken interface.
+const (
+	minWidth  = 40
+	minHeight = 10
+)
+
+// noticeTTL is how long a transient status message stays on screen.
+const noticeTTL = 4 * time.Second
 
 // Options configure the TUI.
 type Options struct {
@@ -41,12 +52,14 @@ type modalKind int
 const (
 	modalNone modalKind = iota
 	modalFanout
+	modalConfirm
 )
 
 // Model is the TUI state.
 type Model struct {
 	ctrl     *client.Client
 	stateDir string
+	st       styles
 
 	sessions  []daemon.SessionInfo
 	cursor    int
@@ -59,14 +72,21 @@ type Model struct {
 	help          bool
 	modal         modalKind
 	modalText     string
+	confirmTarget string
 	notice        string
+	noticeAt      time.Time
 	err           error
 	quitting      bool
 }
 
 // New returns the TUI model.
 func New(opts Options) Model {
-	return Model{ctrl: opts.Client, stateDir: opts.StateDir, marked: map[string]bool{}}
+	return Model{
+		ctrl:     opts.Client,
+		stateDir: opts.StateDir,
+		st:       newStyles(colorEnabled()),
+		marked:   map[string]bool{},
+	}
 }
 
 // Init starts the first refresh.
@@ -101,9 +121,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tickMsg:
+		if m.notice != "" && time.Since(m.noticeAt) > noticeTTL {
+			m.notice = ""
+		}
 		return m, tea.Batch(refresh(m.ctrl), tick())
 	case sessionsMsg:
 		m.sessions = []daemon.SessionInfo(msg)
+		m.err = nil
+		m.pruneMarks()
 		m.clampCursor()
 		return m, m.ensurePreview()
 	case errMsg:
@@ -111,6 +136,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case noticeMsg:
 		m.notice = string(msg)
+		m.noticeAt = time.Now()
 		return m, nil
 	case previewReadyMsg:
 		if msg.err != nil {
@@ -162,7 +188,23 @@ func (m *Model) ensurePreview() tea.Cmd {
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.Key()
 
-	if m.modal != modalNone {
+	if m.modal == modalConfirm {
+		switch msg.String() {
+		case "y", "enter":
+			target := m.confirmTarget
+			m.modal = modalNone
+			m.confirmTarget = ""
+			if target != "" {
+				return m, m.killSelected(target)
+			}
+		case "n", "esc":
+			m.modal = modalNone
+			m.confirmTarget = ""
+		}
+		return m, nil
+	}
+
+	if m.modal == modalFanout {
 		switch key.Code {
 		case tea.KeyEsc:
 			m.modal = modalNone
@@ -236,7 +278,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "x":
 		if name := m.selectedName(); name != "" {
-			return m, m.killSelected(name)
+			m.modal = modalConfirm
+			m.confirmTarget = name
 		}
 	case "f":
 		if len(m.markedNames()) > 0 {
@@ -347,6 +390,22 @@ func (m *Model) moveCursor(delta int) {
 	m.clampCursor()
 }
 
+// pruneMarks drops marks for sessions that no longer exist.
+func (m *Model) pruneMarks() {
+	if len(m.marked) == 0 {
+		return
+	}
+	live := make(map[string]bool, len(m.sessions))
+	for _, s := range m.sessions {
+		live[s.Name] = true
+	}
+	for name := range m.marked {
+		if !live[name] {
+			delete(m.marked, name)
+		}
+	}
+}
+
 // View renders the interface.
 func (m Model) View() tea.View {
 	if m.quitting {
@@ -355,17 +414,68 @@ func (m Model) View() tea.View {
 	if m.width == 0 {
 		return tea.NewView("loading…")
 	}
+	if m.width < minWidth || m.height < minHeight {
+		return altScreen(m.renderTooSmall())
+	}
 	if m.help {
-		return tea.NewView(m.renderHelp())
+		return altScreen(m.renderHelp())
 	}
+	return altScreen(m.renderHeader() + "\n" + m.renderBody() + "\n" + m.renderFooter())
+}
 
-	header := " amux"
-	if m.err != nil {
-		header += "   ! " + m.err.Error()
-	}
-	v := tea.NewView(header + "\n" + m.renderBody() + "\n" + m.renderFooter())
+// altScreen keeps every full-screen view in the alternate screen, help and
+// the too-small message included, so nothing leaks into scrollback.
+func altScreen(content string) tea.View {
+	v := tea.NewView(content)
 	v.AltScreen = true
 	return v
+}
+
+// renderTooSmall explains the minimum size instead of drawing a broken
+// layout.
+func (m Model) renderTooSmall() string {
+	lines := []string{
+		"",
+		"  " + m.st.title.Render("terminal too small"),
+		"",
+		fmt.Sprintf("  need at least %dx%d, have %dx%d", minWidth, minHeight, m.width, m.height),
+		"",
+		"  " + m.st.dim.Render("resize the terminal, or q to quit"),
+	}
+	for i := range lines {
+		lines[i] = truncate(lines[i], m.width)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderHeader is the top line: wordmark plus session counts by status, or
+// the current error.
+func (m Model) renderHeader() string {
+	left := " " + m.st.wordmark.Render("amux")
+	if m.err != nil {
+		return truncate(left+"  "+m.st.err.Render("! "+m.err.Error()), m.width)
+	}
+	parts := []string{m.st.dim.Render(plural(len(m.sessions), "session"))}
+	for _, st := range statusOrder {
+		n := 0
+		for _, s := range m.sessions {
+			if s.Status == st {
+				n++
+			}
+		}
+		if n > 0 {
+			parts = append(parts, m.st.statusStyle(st).Render(fmt.Sprintf("%d %s", n, st)))
+		}
+	}
+	return truncate(left+" "+m.st.sep.Render("·")+" "+strings.Join(parts, m.st.sep.Render(" · ")), m.width)
+}
+
+// plural formats a count with a naively pluralized noun.
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
 
 func (m Model) bodyRows() int {
@@ -391,7 +501,9 @@ func (m Model) sidebarCols() int {
 
 func (m Model) previewCols() int { return max(m.width-m.sidebarCols()-1, 1) }
 
-func (m Model) previewRows() int { return m.bodyRows() }
+// previewRows is the row count of the rendered screen itself: the context
+// line above it takes one row off the top.
+func (m Model) previewRows() int { return max(m.bodyRows()-1, 1) }
 
 func (m Model) renderBody() string {
 	rows := m.bodyRows()
@@ -407,43 +519,102 @@ func (m Model) renderBody() string {
 		if i < len(prev) {
 			r = prev[i]
 		}
-		lines[i] = padRight(l, m.sidebarCols()) + "│" + r
+		lines[i] = padRight(l, m.sidebarCols()) + m.st.sep.Render("│") + r
 	}
 	return strings.Join(lines, "\n")
 }
 
+// hint is one key/label pair in the footer.
+type hint struct{ key, label string }
+
+// hintsLine renders a hint set with keys emphasized.
+func (m Model) hintsLine(hints []hint) string {
+	parts := make([]string, len(hints))
+	for i, h := range hints {
+		parts[i] = m.st.key.Render(h.key) + " " + m.st.hint.Render(h.label)
+	}
+	return strings.Join(parts, "  ")
+}
+
+// defaultHints picks the richest hint set that fits the terminal.
+func (m Model) defaultHints() string {
+	full := []hint{
+		{"j/k", "move"}, {"enter", "attach"}, {"/", "filter"}, {"space", "mark"},
+		{"f", "fan-out"}, {"x", "close"}, {"?", "help"},
+	}
+	compact := []hint{{"j/k", "move"}, {"enter", "attach"}, {"x", "close"}, {"?", "help"}}
+	minimal := []hint{{"?", "help"}}
+	for _, set := range [][]hint{full, compact, minimal} {
+		line := m.hintsLine(set)
+		if ansi.StringWidth(line) <= m.width-2 {
+			return " " + line
+		}
+	}
+	return " " + m.hintsLine(minimal)
+}
+
 func (m Model) renderFooter() string {
-	if m.modal == modalFanout {
-		return fmt.Sprintf(" fan-out to %s: %s▏  enter: send  esc: cancel", strings.Join(m.markedNames(), ", "), m.modalText)
+	switch m.modal {
+	case modalConfirm:
+		line := " " + m.st.title.Render("close "+m.confirmTarget+"?") + "  " +
+			m.hintsLine([]hint{{"y/enter", "close"}, {"n/esc", "cancel"}})
+		return truncate(line, m.width)
+	case modalFanout:
+		line := " " + m.st.title.Render("fan-out to "+strings.Join(m.markedNames(), ", ")+":") +
+			" " + m.modalText + m.st.title.Render("▏") + "  " + m.st.hint.Render("enter send  esc cancel")
+		return truncate(line, m.width)
 	}
 	if m.filtering {
-		return fmt.Sprintf(" /%s▏  enter: keep  esc: clear", m.filter)
+		line := " " + m.st.key.Render("/") + m.filter + m.st.title.Render("▏") +
+			"  " + m.st.hint.Render("enter keep  esc clear")
+		return truncate(line, m.width)
 	}
-	hint := " j/k: move  enter: attach  /: filter  space: mark  f: fan-out  x: close  q: quit  ?: help"
 	if m.notice != "" {
-		hint = " " + m.notice + "   " + hint
+		return truncate(" "+m.st.notice.Render(m.notice), m.width)
 	}
 	if m.filter != "" {
-		hint = fmt.Sprintf(" filter: %s  %s", m.filter, hint)
+		return truncate(" "+m.st.key.Render("/"+m.filter)+"  "+m.st.hint.Render("esc clear  ? help"), m.width)
 	}
-	return hint
+	return truncate(m.defaultHints(), m.width)
 }
 
 func (m Model) renderHelp() string {
-	return strings.Join([]string{
+	rows := [][2]string{
+		{"j / k, up / down", "move through sessions"},
+		{"enter", "attach to the selected session"},
+		{"/", "filter by name or agent"},
+		{"esc", "clear the filter"},
+		{"space", "mark a session (for fan-out)"},
+		{"f", "fan out one prompt to marked sessions"},
+		{"x", "close the selected session"},
+		{"q / ctrl+c", "quit"},
+		{"?", "close this help"},
+	}
+	lines := []string{
 		"",
-		"  amux - agent-aware terminal multiplexer",
+		"  " + m.st.wordmark.Render("amux") + m.st.dim.Render("  agent-aware terminal multiplexer"),
 		"",
-		"  j / k, up / down   move through sessions",
-		"  enter              attach to the selected session",
-		"  /                  filter by name or agent",
-		"  esc                clear the filter",
-		"  space              mark a session (for fan-out)",
-		"  f                  fan out one prompt to marked sessions",
-		"  x                  close the selected session",
-		"  q / ctrl+c         quit",
-		"  ?                  close this help",
+		"  " + m.st.title.Render("keys"),
+	}
+	for _, r := range rows {
+		lines = append(lines, "  "+m.st.key.Render(fmt.Sprintf("%-18s", r[0]))+m.st.hint.Render(r[1]))
+	}
+	legend := make([]string, 0, len(statusOrder))
+	for _, st := range statusOrder {
+		legend = append(legend, m.st.statusStyle(st).Render(badge(st)+" "+string(st)))
+	}
+	lines = append(lines,
 		"",
-		"  press ? to go back",
-	}, "\n")
+		"  "+m.st.title.Render("status"),
+		"  "+strings.Join(legend, m.st.dim.Render("  ")),
+		"",
+		"  "+m.st.dim.Render("press ? to go back"),
+	)
+	for i := range lines {
+		lines[i] = truncate(lines[i], m.width)
+	}
+	if len(lines) > m.height {
+		lines = lines[:m.height]
+	}
+	return strings.Join(lines, "\n")
 }
