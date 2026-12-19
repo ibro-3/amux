@@ -101,9 +101,21 @@ func tempDir(t *testing.T) string {
 	return dir
 }
 
+// runtimeDir is a short temp dir for the daemon socket: t.TempDir embeds the
+// test name, which can push a unix socket path past its length limit on macOS.
+func runtimeDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "amux-rt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
 func TestAttachPassthrough(t *testing.T) {
 	t.Setenv("AMUX_STATE_DIR", tempDir(t))
-	t.Setenv("XDG_RUNTIME_DIR", tempDir(t))
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir(t))
 
 	cfg := config.Default()
 	cfg.Agents = map[string]config.Agent{"cat": {Command: "cat"}}

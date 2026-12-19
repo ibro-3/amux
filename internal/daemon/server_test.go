@@ -296,10 +296,10 @@ func TestSlowSubscriberDoesNotBlockReader(t *testing.T) {
 	c.request("session.subscribe", subscribeParams{Name: "one", Kind: "attach"}, nil)
 
 	// More input than the window; no acks are sent, so the subscription must stall.
-	input := make([]byte, 4096)
-	for i := range input {
-		input[i] = 'x'
-	}
+	// Newline-terminated lines: the canonical input buffer (MAX_CANON) holds
+	// only 1024 bytes until a newline on macOS, which would stall the echo.
+	line := strings.Repeat("x", 100) + "\n"
+	input := []byte(strings.Repeat(line, 41))
 	c.request("session.input", inputParams{Name: "one", Data: input}, nil)
 
 	sess, ok := s.session("one")

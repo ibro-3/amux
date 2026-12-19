@@ -20,7 +20,19 @@ import (
 func isolate(t *testing.T) {
 	t.Helper()
 	t.Setenv("AMUX_STATE_DIR", tempDir(t))
-	t.Setenv("XDG_RUNTIME_DIR", tempDir(t))
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir(t))
+}
+
+// runtimeDir is a short temp dir for the daemon socket: t.TempDir embeds the
+// test name, which can push a unix socket path past its length limit on macOS.
+func runtimeDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "amux-rt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
 }
 
 // tempDir is t.TempDir plus an explicit RemoveAll cleanup that runs before
