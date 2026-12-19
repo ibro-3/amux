@@ -83,7 +83,7 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [x] Task 20: Terminal-mode hardening, stale socket handling, daemon log rotation (query answering, log rotation and viewer liveness done; real-TUI mode checks are manual)
 
 ### Checkpoint: Phase 7
-- [ ] Daemon restart --force then restore brings sessions back with resume where configured
+- [x] Daemon restart --force then restore brings sessions back with resume where configured (automated: `internal/cli` `TestRestoreAfterDaemonRestart`)
 
 ### Phase 8: CI, docs and final verification
 - [x] Task 21: GitHub Actions macOS workflow plus PTY smoke tests
@@ -91,9 +91,9 @@ Build amux, an agent-aware terminal multiplexer in Go: a daemon that owns AI-age
 - [ ] Task 23: Final verification against SPEC success criteria (automated gate green; manual items listed in the report)
 
 ### Checkpoint: Complete
-- [ ] `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green on Linux
-- [ ] macOS workflow green
-- [ ] All SPEC success criteria audited and met
+- [x] `gofmt -l .` empty, `go vet ./...` clean, `go test -race ./...` green on Linux
+- [x] macOS workflow green (run 50468949327)
+- [ ] All SPEC success criteria audited and met - audited: criteria 5, 6, 7, 8 have evidence; 2 and 3 are partially met and documented (partial detection corpus; attach prefix has detach only, restart is v0.2); 1 and 4 need a live manual run
 - [ ] Ready for review
 
 ## Risks and Mitigations
