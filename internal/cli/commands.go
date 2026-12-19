@@ -320,7 +320,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	cwd := fs.String("cwd", "", "working directory (default: current)")
 	noWorktree := fs.Bool("no-worktree", false, "do not create a git worktree")
 	attach := fs.Bool("attach", false, "attach after creating")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
@@ -497,7 +497,7 @@ func runClose(args []string, stdout, stderr io.Writer) int {
 	keep := fs.Bool("keep", false, "keep the session worktree")
 	remove := fs.Bool("remove", false, "remove the session worktree")
 	yes := fs.Bool("yes", false, "do not prompt")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
@@ -611,7 +611,7 @@ func runAttach(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("attach", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	readOnly := fs.Bool("read-only", false, "attach as a viewer")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
@@ -656,7 +656,7 @@ func runRestore(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	all := fs.Bool("all", false, "restore every recorded session")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return 2
 	}
 	if !*all && fs.NArg() != 1 {
