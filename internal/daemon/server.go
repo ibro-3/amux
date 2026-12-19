@@ -15,10 +15,10 @@ import (
 	"syscall"
 	"time"
 
-	"amux/internal/agent"
-	"amux/internal/config"
-	"amux/internal/logging"
-	"amux/internal/protocol"
+	"github.com/ibro-3/amux/internal/agent"
+	"github.com/ibro-3/amux/internal/config"
+	"github.com/ibro-3/amux/internal/logging"
+	"github.com/ibro-3/amux/internal/protocol"
 )
 
 // DefaultWindow is the per-subscription flow-control window in bytes.

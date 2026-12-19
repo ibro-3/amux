@@ -3,9 +3,9 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"amux/internal/client"
-	"amux/internal/emulator"
-	"amux/internal/protocol"
+	"github.com/ibro-3/amux/internal/client"
+	"github.com/ibro-3/amux/internal/emulator"
+	"github.com/ibro-3/amux/internal/protocol"
 )
 
 // previewReadyMsg delivers a subscribed preview connection.

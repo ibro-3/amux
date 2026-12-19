@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sort"
 
-	"amux/internal/config"
+	"github.com/ibro-3/amux/internal/config"
 )
 
 // Builtin returns the shipped definition for name.

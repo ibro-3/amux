@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"amux/internal/config"
-	"amux/internal/daemon"
-	"amux/internal/worktree"
+	"github.com/ibro-3/amux/internal/config"
+	"github.com/ibro-3/amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/worktree"
 )
 
 // isolate points amux at temp state and runtime dirs.

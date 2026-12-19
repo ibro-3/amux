@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"amux/internal/config"
+	"github.com/ibro-3/amux/internal/config"
 )
 
 // bottomOf reads a corpus screen and returns its last n lines.

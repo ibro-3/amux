@@ -13,9 +13,9 @@ import (
 
 	"github.com/creack/pty"
 
-	"amux/internal/client"
-	"amux/internal/config"
-	"amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/client"
+	"github.com/ibro-3/amux/internal/config"
+	"github.com/ibro-3/amux/internal/daemon"
 )
 
 func TestPrefixScanner(t *testing.T) {

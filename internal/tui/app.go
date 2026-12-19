@@ -12,8 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"amux/internal/client"
-	"amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/client"
+	"github.com/ibro-3/amux/internal/daemon"
 )
 
 // The smallest terminal the layout supports; below this a message is shown

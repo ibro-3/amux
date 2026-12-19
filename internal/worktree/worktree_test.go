@@ -62,7 +62,7 @@ func TestPathIsSibling(t *testing.T) {
 	if got != want {
 		t.Errorf("Path = %q, want %q", got, want)
 	}
-	if Branch("one") != "amux/one" {
+	if Branch("one") != "github.com/ibro-3/amux/one" {
 		t.Errorf("Branch = %q", Branch("one"))
 	}
 }
@@ -97,7 +97,7 @@ func TestCreate(t *testing.T) {
 	if wt.BaseBranch != "main" {
 		t.Errorf("base branch = %q, want main", wt.BaseBranch)
 	}
-	if wt.Branch != "amux/one" {
+	if wt.Branch != "github.com/ibro-3/amux/one" {
 		t.Errorf("branch = %q, want amux/one", wt.Branch)
 	}
 	if wt.Path != Path(r.Root, "one") {
@@ -154,7 +154,7 @@ func TestCreateStaleBranch(t *testing.T) {
 	root := initRepo(t)
 	r := openRepo(t, root)
 
-	cmd := exec.Command("git", "branch", "amux/two")
+	cmd := exec.Command("git", "branch", "github.com/ibro-3/amux/two")
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git branch: %v\n%s", err, out)

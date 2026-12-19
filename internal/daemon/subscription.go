@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"amux/internal/protocol"
+	"github.com/ibro-3/amux/internal/protocol"
 )
 
 // idleTimeout bounds how long a subscription may make no progress.

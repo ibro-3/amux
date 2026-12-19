@@ -1,4 +1,4 @@
-module amux
+module github.com/ibro-3/amux
 
 go 1.27.5
 

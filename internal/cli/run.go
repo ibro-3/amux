@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"amux/internal/version"
+	"github.com/ibro-3/amux/internal/version"
 )
 
 const usage = `amux - agent-aware terminal multiplexer

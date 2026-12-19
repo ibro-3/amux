@@ -19,13 +19,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"amux/internal/attach"
-	"amux/internal/client"
-	"amux/internal/config"
-	"amux/internal/daemon"
-	"amux/internal/tui"
-	"amux/internal/version"
-	"amux/internal/worktree"
+	"github.com/ibro-3/amux/internal/attach"
+	"github.com/ibro-3/amux/internal/client"
+	"github.com/ibro-3/amux/internal/config"
+	"github.com/ibro-3/amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/tui"
+	"github.com/ibro-3/amux/internal/version"
+	"github.com/ibro-3/amux/internal/worktree"
 )
 
 // daemonInfo mirrors the daemon.info response.

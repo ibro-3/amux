@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"amux/internal/daemon"
-	"amux/internal/protocol"
+	"github.com/ibro-3/amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/protocol"
 )
 
 // Client is one CLI connection to the daemon.

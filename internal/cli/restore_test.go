@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"amux/internal/config"
-	"amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/config"
+	"github.com/ibro-3/amux/internal/daemon"
 )
 
 // waitFileContains polls path until it contains want, failing the test after a

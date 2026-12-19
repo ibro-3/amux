@@ -5,7 +5,7 @@ import (
 	"net"
 	"sync"
 
-	"amux/internal/protocol"
+	"github.com/ibro-3/amux/internal/protocol"
 )
 
 // client is one connected amux client with separate control and data

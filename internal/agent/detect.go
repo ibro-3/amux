@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"amux/internal/config"
+	"github.com/ibro-3/amux/internal/config"
 )
 
 // State is the detector's read of an agent screen.

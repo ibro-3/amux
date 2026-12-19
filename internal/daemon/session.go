@@ -17,10 +17,10 @@ import (
 
 	"github.com/creack/pty"
 
-	"amux/internal/agent"
-	"amux/internal/config"
-	"amux/internal/emulator"
-	"amux/internal/logging"
+	"github.com/ibro-3/amux/internal/agent"
+	"github.com/ibro-3/amux/internal/config"
+	"github.com/ibro-3/amux/internal/emulator"
+	"github.com/ibro-3/amux/internal/logging"
 )
 
 // Errors reported by session operations.

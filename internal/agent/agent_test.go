@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"amux/internal/config"
+	"github.com/ibro-3/amux/internal/config"
 )
 
 func TestBuiltin(t *testing.T) {

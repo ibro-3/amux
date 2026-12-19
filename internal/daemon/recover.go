@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"amux/internal/logging"
+	"github.com/ibro-3/amux/internal/logging"
 )
 
 // Recover rebuilds session records from whatever is readable in the state

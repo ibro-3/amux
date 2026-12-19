@@ -7,7 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/daemon"
 )
 
 // attentionRank orders sessions by how much they need the user.

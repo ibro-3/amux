@@ -14,8 +14,10 @@ TTY, UTF-8, and a terminal of at least 40x10 (80x24 recommended). Truecolor, mou
 ## Install
 
 ```sh
-go install ./cmd/amux
+go install github.com/ibro-3/amux/cmd/amux@latest
 ```
+
+Or from a checkout: `go install ./cmd/amux`.
 
 ## Quick start
 

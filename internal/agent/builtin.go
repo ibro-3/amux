@@ -1,6 +1,6 @@
 package agent
 
-import "amux/internal/config"
+import "github.com/ibro-3/amux/internal/config"
 
 // builtins holds the shipped definitions. Patterns come from the spike corpus
 // (docs/spike.md); an empty pattern means "not captured yet" and the detector

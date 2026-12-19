@@ -6,7 +6,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/term"
 
-	"amux/internal/daemon"
+	"github.com/ibro-3/amux/internal/daemon"
 )
 
 // styles is the TUI palette. Emphasis (bold, faint) is always applied so the

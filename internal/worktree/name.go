@@ -8,7 +8,7 @@ import (
 
 const (
 	// branchPrefix namespaces session branches.
-	branchPrefix = "amux/"
+	branchPrefix = "github.com/ibro-3/amux/"
 	// maxNameLen bounds session names (also used for the worktree dir).
 	maxNameLen = 32
 )

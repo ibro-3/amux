@@ -13,8 +13,8 @@ import (
 
 	"github.com/creack/pty"
 
-	"amux/internal/client"
-	"amux/internal/protocol"
+	"github.com/ibro-3/amux/internal/client"
+	"github.com/ibro-3/amux/internal/protocol"
 )
 
 // Options configure an attach.

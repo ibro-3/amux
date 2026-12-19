@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"amux/internal/config"
+	"github.com/ibro-3/amux/internal/config"
 )
 
 func spawnTest(t *testing.T, command string, args ...string) *Session {

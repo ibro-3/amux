@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"amux/internal/config"
-	"amux/internal/protocol"
+	"github.com/ibro-3/amux/internal/config"
+	"github.com/ibro-3/amux/internal/protocol"
 )
 
 func testConfig() config.Config {

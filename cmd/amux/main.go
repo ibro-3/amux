@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"amux/internal/cli"
+	"github.com/ibro-3/amux/internal/cli"
 )
 
 func main() {
